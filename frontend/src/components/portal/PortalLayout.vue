@@ -102,24 +102,8 @@ html[data-theme='dark'] .portal__main {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-theme='light'] .portal__main--hero {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0) 44vh,
-    rgba(255, 255, 255, .94) 58vh,
-    rgba(255, 255, 255, .975) 100%
-  );
-}
-html[data-theme='dark'] .portal__main--hero {
-  background: linear-gradient(
-    180deg,
-    rgba(13, 17, 23, 0) 0%,
-    rgba(13, 17, 23, 0) 44vh,
-    rgba(13, 17, 23, .82) 58vh,
-    rgba(13, 17, 23, .92) 100%
-  );
-}
+/* 首页的「首屏 → 内容区」过渡由 PortalHome 自己按真实 Hero 高度绘制渐变，
+   这里保持透明即可，避免 vh 单位在不同窗口高度下产生生硬切割。 */
 
 /* 页脚：始终使用深色毛玻璃底 + 浅色文字，背景图轮换时对比度不受影响 */
 .portal__footer {

@@ -1,7 +1,7 @@
 <template>
-  <div class="portal-home fade-in">
+  <div class="portal-home fade-in" :style="{ '--hero-fade-end': heroFadeEnd + 'px' }">
     <!-- Hero -->
-    <section class="hero">
+    <section ref="heroEl" class="hero">
       <div class="hero__content">
         <h1 class="hero__title">CWFLY·青翼模拟飞行连飞平台</h1>
         <div class="hero__actions">
@@ -212,6 +212,18 @@ import { QQ_GROUP_URL } from '@/utils/links'
 
 const qqGroupUrl = QQ_GROUP_URL
 
+const heroEl = ref(null)
+// 首屏底边（相对 .portal-home 顶部）：让背景图/暗色遮罩在 Hero 底部平滑渐隐到内容区底色
+const heroFadeEnd = ref(340)
+
+function measureHero() {
+  const el = heroEl.value
+  if (!el) return
+  const end = Math.round(el.offsetTop + el.offsetHeight)
+  if (end > 0) heroFadeEnd.value = end
+}
+
+let heroResizeObserver = null
 const userStore = useUserStore()
 const events = ref([])
 const leaderboard = ref([])
@@ -463,6 +475,13 @@ async function loadLeaderboard() {
 }
 
 onMounted(async () => {
+  nextTick(measureHero)
+  window.addEventListener('resize', measureHero)
+  if (typeof ResizeObserver !== 'undefined' && heroEl.value) {
+    heroResizeObserver = new ResizeObserver(measureHero)
+    heroResizeObserver.observe(heroEl.value)
+  }
+
   document.title = 'CW - 青翼模拟飞行连飞平台'
   loadStatus()
   loadEvents()
@@ -489,6 +508,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', measureHero)
+  if (heroResizeObserver) { heroResizeObserver.disconnect(); heroResizeObserver = null }
+
   if (statusTimer) clearInterval(statusTimer)
   if (revealObserver) revealObserver.disconnect()
   if (countObserver) countObserver.disconnect()
@@ -518,8 +540,17 @@ onUnmounted(() => {
   --status-border: rgba(255, 255, 255, .70);
   --status-tint: none;
   position: relative;
-  /* 背景由 App.vue 的全屏固定层统一提供；此处不再叠加局部渐变，避免页面底部出现横向断层 */
-  background: transparent;
+  /* 内容区底色：与首屏渐变终点完全一致，消除「上半张图 / 下半白底」的硬切 */
+  --home-surface: #ffffff;
+  /* 首屏背景图 + 暗色遮罩在 Hero 底边自然渐隐到内容区底色（按真实 Hero 高度计算，不依赖 vh） */
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0) max(0px, calc(var(--hero-fade-end, 340px) - 176px)),
+      var(--home-surface) var(--hero-fade-end, 340px),
+      var(--home-surface) 100%
+    );
   color: var(--c-text);
 }
 
@@ -542,12 +573,25 @@ html[data-theme='dark'] .portal-home {
   --status-bg: rgba(15, 20, 28, .58);
   --status-border: rgba(255, 255, 255, .14);
   --status-tint: none;
-  background: transparent;
+  --home-surface: #0d1117;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(13, 17, 23, 0) 0%,
+      rgba(13, 17, 23, 0) max(0px, calc(var(--hero-fade-end, 340px) - 176px)),
+      var(--home-surface) var(--hero-fade-end, 340px),
+      var(--home-surface) 100%
+    );
 }
 
 /* Hero */
 .hero {
   position: relative;
+  /* 首屏保持沉浸感：高度随视口伸缩（52vh），底边渐变终点由 JS 按实际高度计算 */
+  min-height: clamp(340px, 52vh, 640px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 78px 24px 56px;
   text-align: center;
   overflow: hidden;
