@@ -188,15 +188,17 @@ onUnmounted(() => document.removeEventListener('click', handleClickOutside))
   left: 0;
   right: 0;
   height: var(--portal-header-h, 56px);
-  background: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, 0) 92%);
-  backdrop-filter: blur(8px) saturate(130%);
-  -webkit-backdrop-filter: blur(8px) saturate(130%);
-  border-bottom: 0;
+  /* 内容层已改为整页透明，导航栏需要自带一层白雾保证滚动时文字不叠加 */
+  background: rgba(255, 255, 255, .86);
+  backdrop-filter: blur(16px) saturate(120%);
+  -webkit-backdrop-filter: blur(16px) saturate(120%);
+  border-bottom: 1px solid rgba(15, 23, 42, .06);
   z-index: 1000;
   box-shadow: none;
 }
 html[data-theme='dark'] .portal-nav {
-  background: linear-gradient(180deg, rgba(0, 0, 0, .24), rgba(0, 0, 0, 0) 92%);
+  background: rgba(13, 17, 23, .84);
+  border-bottom-color: rgba(255, 255, 255, .08);
 }
 
 .portal-nav__inner {

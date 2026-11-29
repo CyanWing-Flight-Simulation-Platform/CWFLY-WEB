@@ -87,13 +87,11 @@ const isHome = computed(() => route.name === 'PortalHome')
   flex: 1;
   padding-top: calc(var(--portal-header-h) + 18px);
   padding-bottom: 40px;
-  /* 内容层托底：近不透明毛玻璃，背景轮换图只作为底层 fixed 背景，不再靠暗色遮罩压字 */
-  background: rgba(255, 255, 255, .97);
-  -webkit-backdrop-filter: blur(24px) saturate(1.1);
-  backdrop-filter: blur(24px) saturate(1.1);
-}
-html[data-theme='dark'] .portal__main {
-  background: rgba(13, 17, 23, .88);
+  /* 全站统一：内容层透明，背景图 + 全局白雾遮罩由 App.vue 的固定层提供，
+     这里不再铺任何实底，避免出现「上图下白」的横向断层 */
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* 首页：Hero 区保留背景图，从其下方渐入内容底板，避免首屏与下方生硬割裂 */

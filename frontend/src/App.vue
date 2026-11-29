@@ -564,8 +564,9 @@ onUnmounted(() => {
   background: transparent;
   transition: background .3s ease;
 }
+/* 白雾已统一由 .rot-scrim 承担，这里保持透明，避免双层叠加把背景图压没 */
 html[data-theme='light'] .bg-mode-scrim {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .58) 0%, rgba(255, 255, 255, .44) 55%, rgba(255, 255, 255, .34) 100%);
+  background: transparent;
 }
 
 /* 全站多图轮换背景：8 张图绝对定位叠加，只切 opacity（1.5s 交叉淡入），不重建 DOM。
@@ -593,17 +594,17 @@ html[data-theme='light'] .bg-mode-scrim {
 }
 /* 背景层暗色遮罩：固定在 z-index:-1 的最底层，整页均匀（不再半路结束造成上下割裂）；
    内容可读性由 .portal__main 的近不透明毛玻璃托底负责，不再依赖遮罩压字。 */
+/* 背景图之上、所有内容之下的全局「白雾」遮罩：固定满屏、贯穿整页，
+   让背景图整页淡淡透出，同时保证深色文字/卡片清晰可读。 */
 .rot-scrim {
   position: fixed;
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, .52) 0%,
-    rgba(0, 0, 0, .46) 55%,
-    rgba(0, 0, 0, .52) 100%
-  );
+  background: rgba(255, 255, 255, .85);
+}
+html[data-theme='dark'] .rot-scrim {
+  background: rgba(13, 17, 23, .82);
 }
 @media (prefers-reduced-motion: reduce) {
   .rot-bg__img { transition: none; }
