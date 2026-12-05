@@ -2,7 +2,7 @@
 
 与 Node 完全一致的关键规则（src/routes/security.js / server.js）：
 - 全局 /api：每 IP 每分钟 60 次
-- 登录 /auth/login、/auth/login-verify：每 IP 15 分钟 5 次
+- 登录 /auth/login、/auth/login-verify：每 IP 10 分钟 10 次
 - 注册 /auth/register：每 IP 每小时 2 次
 - 敏感接口：每 IP 每小时 5 次
 - 追踪像素：每 IP 每分钟 120 次
@@ -25,7 +25,7 @@ from app.utils.client import get_client_ip
 
 FREQUENT_MESSAGE = "请求过于频繁，请稍后再试"
 LOGIN_FREQUENT_MESSAGE = "请求过于频繁"
-LOGIN_LOCKED_MESSAGE = "登录尝试过于频繁，请 15 分钟后再试"
+LOGIN_LOCKED_MESSAGE = "登录尝试过于频繁，请 10 分钟后再试"
 REGISTER_MESSAGE = "注册过于频繁，请稍后再试"
 SENSITIVE_MESSAGE = "敏感操作过于频繁，请稍后再试"
 VERIFY_MESSAGE = "验证码请求过于频繁，请稍后再试"
@@ -135,7 +135,7 @@ class RateLimitMiddleware:
 
 # ---- 预置规则（数值与 Node 完全一致）----
 GLOBAL_API = Limit("global-api", 60, 300)
-LOGIN = Limit("auth-login", 15 * 60, 5, LOGIN_LOCKED_MESSAGE)
+LOGIN = Limit("auth-login", 10 * 60, 10, LOGIN_LOCKED_MESSAGE)
 REGISTER = Limit("auth-register", 60 * 60, 2, REGISTER_MESSAGE)
 SENSITIVE = Limit("auth-sensitive", 60 * 60, 5, SENSITIVE_MESSAGE)
 PIXEL = Limit("security-pixel", 60, 120, LOGIN_FREQUENT_MESSAGE)

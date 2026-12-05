@@ -54,8 +54,8 @@ def _channel_key(channel_id: int) -> bytes:
 
 
 def _udp_host_port() -> tuple[str, int]:
-    host = str(getattr(settings, "VOICE_UDP_HOST", "") or "0.0.0.0")
-    port = int(getattr(settings, "VOICE_UDP_PORT", 50000) or 50000)
+    host = settings.VOICE_UDP_HOST
+    port = settings.VOICE_UDP_PORT
     return host, port
 
 
@@ -116,7 +116,7 @@ async def voice_token(
     """零信任：仅凭平台 access token 换取 5 分钟语音控制 Token。"""
     token = _sign_voice_token(current.cid)
     bind_host, port = _udp_host_port()
-    public_host = str(getattr(settings, "VOICE_PUBLIC_HOST", "") or "")
+    public_host = settings.VOICE_PUBLIC_HOST or ""
     if not public_host:
         public_host = request.url.hostname or bind_host
     if public_host in ("0.0.0.0", "127.0.0.1", "localhost"):

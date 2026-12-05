@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     SMTP_FROM_NAME: str = "CW 模拟飞行"
     FRONTEND_URL: str = "http://localhost:5173"
 
+    # ---- 语音中继（UDP）----
+    # 监听地址：公网部署通常为 0.0.0.0
+    VOICE_UDP_HOST: str = "0.0.0.0"
+    # 客户端通过 /api/voice/token 获取该端口；中继进程启动参数必须一致
+    VOICE_UDP_PORT: int = 50000
+    # 下发给客户端的公网地址；留空自动取请求 Host 或 UDP 监听地址
+    VOICE_PUBLIC_HOST: str = ""
+
     # ---- WebAuthn / Passkey ----
     WEBAUTHN_RP_ID: Optional[str] = None
     WEBAUTHN_RP_NAME: str = "CWFLY 青翼模拟飞行"
