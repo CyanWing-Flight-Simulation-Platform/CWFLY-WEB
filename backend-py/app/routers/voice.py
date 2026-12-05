@@ -115,12 +115,18 @@ async def voice_token(
 ) -> Any:
     """零信任：仅凭平台 access token 换取 5 分钟语音控制 Token。"""
     token = _sign_voice_token(current.cid)
-    host, port = _udp_host_port()
+    bind_host, port = _udp_host_port()
+    public_host = str(getattr(settings, "VOICE_PUBLIC_HOST", "") or "")
+    if not public_host:
+        public_host = request.url.hostname or bind_host
+    if public_host in ("0.0.0.0", "127.0.0.1", "localhost"):
+        # 开发机场景：让客户端回到请求来源地址
+        public_host = request.client.host if request.client else public_host
     return _ok(
         {
             "token": token,
             "expires_in": VOICE_TOKEN_TTL,
-            "udp_host": host,
+            "udp_host": public_host,
             "udp_port": port,
             "ws_path": "/api/voice/ws",
             "channels": [{"id": k, "name": v} for k, v in sorted(CHANNELS.items())],
