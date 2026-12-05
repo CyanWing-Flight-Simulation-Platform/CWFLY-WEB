@@ -10,7 +10,6 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import {
   AMAP_KEY,
   AMAP_SECURITY_CODE,
-  MAPBOX_TOKEN,
   OWM_KEY,
   OWM_RADAR_URL,
   MAPBOX_LOCAL_JS,
@@ -20,7 +19,6 @@ import {
   REFRESH_INTERVAL,
   MAP_CENTER,
   MAP_ZOOM,
-  isMapboxConfigured,
   GCJ_A,
   GCJ_EE,
   gcjTransformLat,
