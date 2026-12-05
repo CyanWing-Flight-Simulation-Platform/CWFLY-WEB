@@ -624,11 +624,11 @@ async def passkey_login_options(
     except Exception:  # noqa: BLE001
         body = {}
     cid = str((body or {}).get("cid") or "").strip() or None
-    # 没有 CID 就无法限定 allowCredentials，浏览器在找不到凭据时会弹「创建通行密钥」，
-    # 因此这里前置拦截，避免把登录变成绑定。
-    if not cid:
-        return fail(400, "请先输入 CID，再使用 Passkey 登录")
-    if not await wa.has_credentials(db, cid):
+    # 注册时要求 residentKey=required（可发现凭据），因此不填 CID 也能登录：
+    # allowCredentials 留空，由浏览器/系统列出本 RP 下的 Passkey 供用户选择，
+    # 服务端在 verify 阶段按 credential id 反查账号。
+    # 填了 CID 时仍按该账号限定 allowCredentials，并提前提示未绑定的情况。
+    if cid and not await wa.has_credentials(db, cid):
         return fail(400, "该账号还没有绑定 Passkey，请先用密码登录后在个人中心绑定")
     options = await wa.authentication_options(db, cid)
     return ok({"options": options, "challenge": options.get("challenge")})
