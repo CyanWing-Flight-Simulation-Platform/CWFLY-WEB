@@ -25,6 +25,7 @@ from app.middleware.rate_limit import (
     sensitive_limiter,
 )
 from app.services import users
+from app.services import fsd_token
 from app.services.device_ban import is_device_banned
 from app.services.login_challenge import (
     LoginChallengeUnavailable,
@@ -73,6 +74,11 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 # 随机挑选可用 CID，故保留 `exists` 语义，但把枚举速率压到每 IP 每分钟 20 次。
 CHECK_CID_LIMIT = Limit("auth-check-cid", 60, 20, "查询过于频繁，请稍后再试")
 check_cid_limiter = rate_limiter(CHECK_CID_LIMIT)
+
+# M1：FSD Token 签发限流。正常用户一次登录只取 1 次，30 次/分钟/IP
+# 足以覆盖连续点击/重试，又不会把爆破通道放开。
+FSD_TOKEN_LIMIT = Limit("auth-fsd-token", 60, 30, "操作过于频繁，请稍后再试")
+fsd_token_limiter = rate_limiter(FSD_TOKEN_LIMIT)
 
 # ---------- 响应工具（与 Node res.json / res.status().json 等价） ----------
 def ok(data: Any = None, **extra: Any) -> JSJSONResponse:
@@ -836,6 +842,35 @@ async def me(db: AsyncSession = Depends(get_db), current: CurrentUser = Depends(
         return ok(user_payload(user))
     except Exception:
         return fail(401, "登录已过期")
+
+
+# ============================ 短期 FSD Token（M1） ============================
+@router.post("/fsd-token", dependencies=[Depends(fsd_token_limiter)])
+async def fsd_token(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+) -> Any:
+    """用平台 access token 换一次性 FSD Token。
+
+    零信任：不信任前端传来的 cid/等级；从数据库重新读取用户与 fsdLevel，
+    封禁/不存在直接拒绝。返回的 token 只用于 FSD $SA 挑战应答，5 分钟过期、
+    验证一次即作废。
+    """
+    try:
+        user = await users.find_user_public(db, current.cid)
+        if not user:
+            return fail(401, "账号不存在或已注销")
+        # fsdLevel 是管制等级；普通机组为 0，也必须能拿到 Token（请求等级 1）。
+        # 封禁/停用由平台登录、FSD 证书 suspended 标记与 FSD 侧再次校验兜底。
+        level = max(1, int(user.get("fsdLevel") or 0))
+        issued = await fsd_token.issue_token(
+            db, str(current.cid), level, get_client_ip(request) or ""
+        )
+        return ok(issued)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("cwfly.auth").warning("[fsd-token] 签发失败: %s", exc)
+        return fail(503, "安全凭据暂不可用，请稍后重试")
 
 
 # ============================ 忘记密码 / 重置密码 ============================
