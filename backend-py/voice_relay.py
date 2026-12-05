@@ -19,8 +19,8 @@ from app.voice.relay import VoiceRelay
 log = logging.getLogger("cwfly.voice.relay.main")
 
 
-async def run(host: str, port: int) -> None:
-    relay = VoiceRelay(host, port)
+async def run(host: str, port: int, test_channel: int = 0) -> None:
+    relay = VoiceRelay(host, port, test_channel)
     await relay.start()
     stop = asyncio.Event()
 
@@ -45,10 +45,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="CWFLY UDP voice relay")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=50000)
+    ap.add_argument("--test-channel", type=int, default=0,
+                    help="仅联调：未知 session 自动加入该频道（生产保持 0）")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
-    asyncio.run(run(args.host, args.port))
+    asyncio.run(run(args.host, args.port, args.test_channel))
 
 
 if __name__ == "__main__":

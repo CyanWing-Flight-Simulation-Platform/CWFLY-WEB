@@ -32,9 +32,11 @@ class VoiceRelay:
     - 同频道转发给除发送者外的成员；seq 回绕窗口去重（防重放/重复放大）。
     """
 
-    def __init__(self, host: str = "0.0.0.0", port: int = 50000):
+    def __init__(self, host: str = "0.0.0.0", port: int = 50000, test_channel: int = 0):
         self.host = host
         self.port = port
+        # 仅本地联调：>0 时未知 session 自动加入该频道（无鉴权，生产必须为 0）
+        self.test_channel = test_channel
         self.sessions: Dict[int, VoiceSession] = {}
         self.by_channel: Dict[int, Set[int]] = {}
         self.transport = None
@@ -90,7 +92,11 @@ class VoiceRelay:
         seq = int.from_bytes(data[8:12], "big")
         sess = self.sessions.get(session_id)
         if sess is None:
-            return
+            if self.test_channel:
+                self.join(session_id, f"mock-{session_id}", self.test_channel)
+                sess = self.sessions.get(session_id)
+            if sess is None:
+                return
         now = time.time()
         sess.last_seen = now
         sess.packets += 1
