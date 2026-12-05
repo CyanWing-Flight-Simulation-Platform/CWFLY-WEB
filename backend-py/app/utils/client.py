@@ -19,10 +19,12 @@ def get_client_ip(request: Request) -> str:
     if remote.startswith("::ffff:"):
         remote = remote[len("::ffff:") :]
     xrip = (request.headers.get("x-real-ip") or "").strip()
+    cfip = (request.headers.get("cf-connecting-ip") or "").strip()
     xff_raw = request.headers.get("x-forwarded-for") or ""
     xff = xff_raw.split(",")[-1].strip() if xff_raw else ""
     if remote in ("127.0.0.1", "::1"):
-        return xrip or xff or remote
+        # Cloudflare 代理下 nginx 的 $remote_addr 是 CF 边缘 IP；优先取真实客户端头。
+        return cfip or xrip or xff or remote
     return remote
 
 

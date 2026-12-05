@@ -134,7 +134,7 @@ class RateLimitMiddleware:
 
 
 # ---- 预置规则（数值与 Node 完全一致）----
-GLOBAL_API = Limit("global-api", 60, 60)
+GLOBAL_API = Limit("global-api", 60, 300)
 LOGIN = Limit("auth-login", 15 * 60, 5, LOGIN_LOCKED_MESSAGE)
 REGISTER = Limit("auth-register", 60 * 60, 2, REGISTER_MESSAGE)
 SENSITIVE = Limit("auth-sensitive", 60 * 60, 5, SENSITIVE_MESSAGE)
