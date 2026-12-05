@@ -118,6 +118,26 @@ const router = createRouter({
  *   12 = 超级管理员
  */
 // 路由守卫：检查登录状态和 rating 节点权限；token 过期时前端判定续签
+async function hasCookieSession() {
+  try {
+    const res = await fetch('/api/auth/me', {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+function clearStaleAuthMarker() {
+  localStorage.removeItem('cw_auth')
+  localStorage.removeItem('cw_user')
+  localStorage.removeItem('cw_last_active')
+  localStorage.removeItem('cw_token')
+}
+
 router.beforeEach(async (to, from, next) => {
   // 公开页
   const publicPages = ['/', '/about', '/meetings', '/controller-public', '/cookie-policy', '/privacy-policy', '/user-agreement', '/security', '/login', '/register', '/oauth/authorize', '/banned', '/internet-banned']
@@ -137,6 +157,13 @@ router.beforeEach(async (to, from, next) => {
       // 已登录再访问登录/注册页：直接回到目标页，避免「明明登录了还要再登一次」
       if (to.path === '/login' || to.path === '/register') {
         const target = safeRedirectPath(to.query && to.query.redirect) || '/dashboard'
+        // cw_auth 只是前端标记；HttpOnly cookie 可能已过期。
+        // 否则 OAuth 会在 /api/oauth/authorize -> /login 之间无限循环。
+        if (!(await hasCookieSession())) {
+          clearStaleAuthMarker()
+          next()
+          return
+        }
         if (target.startsWith('/api/')) {
           window.location.replace(target)
           return
