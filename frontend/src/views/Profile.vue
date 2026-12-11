@@ -968,8 +968,8 @@ async function performChangePwd(twoFactorCode) {
   background: rgba(10, 132, 255, .1);
 }
 .security-row__copy { flex: 1; min-width: 0; }
-.security-row__copy strong { display: block; color: #111827; font-size: 14px; }
-.security-row__copy p { margin: 4px 0 0; color: #6b7280; font-size: 12.5px; line-height: 1.6; }
+.security-row__copy strong { display: block; color: var(--c-text); font-size: 14px; }
+.security-row__copy p { margin: 4px 0 0; color: var(--c-text-muted); font-size: 12.5px; line-height: 1.6; }
 .twofa-setup { min-height: 40px; }
 .twofa-qr-box { display: grid; place-items: center; min-height: 204px; margin: 14px 0 8px; padding: 8px; border: 1px solid rgba(0, 0, 0, .06); border-radius: 16px; background: #fff; }
 .twofa-qr-box img { display: block; width: 188px; height: 188px; }
