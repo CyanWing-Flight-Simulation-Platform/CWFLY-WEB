@@ -38,7 +38,7 @@ let ready = false               // 图层是否已加入地图
 let pendingPilots = []          // 地图就绪前到达的数据缓存
 
 /** ICAO 机型代码 -> 模型名（小写无后缀）；匹配不到返回兜底 */
-export function modelForAircraft(aircraft) {
+function modelForAircraft(aircraft) {
   const a = (aircraft || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
   if (!a) return FALLBACK_MODEL
   // 直接前缀匹配：A320/B738/A359/B77W...（取字母+数字前 3~4 位）

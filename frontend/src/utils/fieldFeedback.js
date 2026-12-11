@@ -53,5 +53,3 @@ export function useFieldFeedback(fields = []) {
 
   return { errors, shaking, fail, clear, clearAll, input, hasError, firstErrorField }
 }
-
-export default useFieldFeedback

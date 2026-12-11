@@ -15,8 +15,6 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import users
-
-from app.services import users
 from app.config import settings
 
 log = logging.getLogger("cwfly.login_lock")

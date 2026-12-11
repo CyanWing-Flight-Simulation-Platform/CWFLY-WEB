@@ -22,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.services.ip_tracker import record_ip
-from app.utils.client import get_client_ip, get_device_fp, get_referrer, get_user_agent
+from app.utils.client import get_client_ip, get_device_fp, get_referrer
 
 LOG_DIR = Path(os.getenv("BACKEND_LOG_DIR", "logs"))
 log = logging.getLogger("cwfly.access")

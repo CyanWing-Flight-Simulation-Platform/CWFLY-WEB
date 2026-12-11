@@ -14,7 +14,6 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db.session import get_db
 from app.deps import CurrentUser, require_admin_access, require_permission
 from app.services import oauth2 as oauth

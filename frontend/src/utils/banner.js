@@ -11,7 +11,7 @@ export const toastState = reactive({
 })
 
 // 保留给登录过期跳转逻辑读取时长
-export const bannerState = reactive({
+const bannerState = reactive({
   visible: false,
   message: '',
   duration: 3000,
@@ -75,15 +75,6 @@ export function showBanner(message, opts = {}) {
   return showToast(message, { ...opts, duration: bannerState.duration })
 }
 
-export function hideBanner(id) {
-  bannerState.visible = false
-  if (id) {
-    removeToast(id)
-    return
-  }
-  toastState.items.forEach((item) => removeToast(item.id))
-}
-
 /**
  * 等提示完整展示后再跳转登录页。
  */
@@ -100,6 +91,3 @@ export function navigateToLoginAfterBanner(navigate, redirectPath = '') {
     }
   }, delay)
 }
-
-/** @deprecated 保留旧导出名 */
-export const hideToast = hideBanner

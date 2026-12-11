@@ -246,10 +246,6 @@ export const meetingsApi = {
   })
 }
 
-export const controllersApi = {
-  list: () => api.get('/controllers')
-}
-
 export const adminApi = {
   // 用户管理
   users: () => api.get('/admin/users'),

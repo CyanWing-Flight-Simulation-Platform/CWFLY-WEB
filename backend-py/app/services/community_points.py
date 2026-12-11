@@ -8,7 +8,6 @@
 """
 from __future__ import annotations
 
-import datetime as dt
 import logging
 import math
 import uuid
@@ -622,7 +621,6 @@ async def settle_hours(db: AsyncSession, cid: str | None = None) -> dict[str, An
     awarded_points = 0
     for row in rows:
         user_id = str(row._mapping["userId"])
-        hours = _float(row._mapping["hours"])
         await db.rollback()
         async with db.begin():
             point = (

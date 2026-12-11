@@ -1,7 +1,6 @@
 """飞行计划数据访问 + 字段校验（原生 SQL，列名与 Prisma MySQL 表一致）。"""
 from __future__ import annotations
 
-import datetime as dt
 import re
 import secrets
 from typing import Any
@@ -152,7 +151,6 @@ async def create_plan(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         "shareId": data.get("shareId") or generate_share_id(),
         "syncFsd": 1 if data.get("syncFsd") else 0,
     }
-    now = dt.datetime.utcnow()
     result = await db.execute(
         text(
             "INSERT INTO `FlightPlan` (userId, callsign, flightType, aircraft, wakeCategory, equipment, "

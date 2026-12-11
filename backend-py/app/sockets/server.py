@@ -40,7 +40,6 @@ import logging
 import os
 import time
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs
 
 import socketio
 from sqlalchemy import text

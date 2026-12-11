@@ -34,7 +34,7 @@ const routes = [
     path: '/',
     component: () => import('@/components/layout/AppLayout.vue'),
     children: [
-      { path: '', redirect: '/portal' },
+      { path: '', redirect: '/dashboard' },
       { path: 'dashboard', name: 'Dashboard', meta: { title: '仪表盘' }, component: () => import('@/views/Dashboard.vue') },
       { path: 'events', name: 'Events', meta: { title: '飞行活动' }, component: () => import('@/views/Events.vue') },
       { path: 'checkin', name: 'CheckIn', meta: { title: '活动签到' }, component: () => import('@/views/CheckIn.vue') },

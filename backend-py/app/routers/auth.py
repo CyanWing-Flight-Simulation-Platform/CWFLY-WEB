@@ -35,6 +35,7 @@ from app.services.login_challenge import (
 from app.services.login_lock import check_login_lock, clear_login_failures, record_login_failure
 from app.services.mailer import (
     VerificationUnavailable,
+    fire_and_forget,
     fire_and_forget_thread,
     generate_code,
     send_notification,
