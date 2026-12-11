@@ -65,9 +65,10 @@ export const navGroups = [
   {
     title: '帮助与支持',
     icon: S('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 18, 18),
-    desc: '工单与常见问题',
+    desc: '工单与投诉反馈',
     items: [
       { path: '/tickets', label: '工单中心', desc: '提交问题与处理进度', icon: S('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>') },
+      { path: '/feedback', label: '投诉与反馈', desc: '意见、投诉与处理反馈', icon: S('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/>') },
     ],
   },
   {

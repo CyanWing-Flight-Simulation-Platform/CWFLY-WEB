@@ -4,7 +4,6 @@
     <section ref="heroEl" class="hero">
       <div class="hero__content">
         <h1 class="hero__title">CWFLY·青翼模拟飞行连飞平台</h1>
-        <p class="hero__subtitle">连接 MSFS 与 X-Plane 的中文连飞平台，提供 FSD 网络、语音通信、航情资料与飞行计划。</p>
         <div class="hero__actions">
           <template v-if="userStore.isLoggedIn">
             <router-link to="/dashboard" class="btn-primary">进入飞控</router-link>
@@ -24,8 +23,7 @@
     <section v-reveal class="status-section" aria-label="平台实时状态">
       <div class="status-bar">
         <div class="status-bar__head">
-          <span>平台实时状态</span>
-          <span class="status-bar__hint">FSD NETWORK</span>
+          <span>平台实时状态</span> 
         </div>
         <div class="status-grid">
           <div v-for="item in statusItems" :key="item.label" class="status-item">
@@ -49,10 +47,7 @@
               </svg>
             </span>
             <div class="status-value">{{ item.value }}</div>
-            <div class="status-label">
-              {{ item.label }}
-              <span v-if="item.value === 0" class="status-standby">待命</span>
-            </div>
+            <div class="status-label">{{ item.label }}</div>
           </div>
         </div>
       </div>
@@ -705,18 +700,6 @@ html[data-theme='dark'] .hero__content p { color: rgba(255, 255, 255, .82); }
   text-align: center;
 }
 .status-icon { display: none; }
-.status-standby {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--event-meta);
-  background: rgba(128, 128, 128, .14);
-  font-size: 14px;
-  font-weight: 500;
-  vertical-align: 1px;
-}
 .status-value {
   color: var(--event-title);
   font-family: var(--ui-font);
