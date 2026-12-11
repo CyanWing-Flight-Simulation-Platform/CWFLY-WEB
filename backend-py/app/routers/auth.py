@@ -25,7 +25,7 @@ from app.middleware.rate_limit import (
     sensitive_limiter,
 )
 from app.services import users
-from app.services import fsd_token
+from app.services import fsd_token as fsd_token_service
 from app.services.device_ban import is_device_banned
 from app.services.login_challenge import (
     LoginChallengeUnavailable,
@@ -864,7 +864,7 @@ async def fsd_token(
         # fsdLevel 是管制等级；普通机组为 0，也必须能拿到 Token（请求等级 1）。
         # 封禁/停用由平台登录、FSD 证书 suspended 标记与 FSD 侧再次校验兜底。
         level = max(1, int(user.get("fsdLevel") or 0))
-        issued = await fsd_token.issue_token(
+        issued = await fsd_token_service.issue_token(
             db, str(current.cid), level, get_client_ip(request) or ""
         )
         return ok(issued)
