@@ -248,7 +248,7 @@ html[data-theme='dark'] .portal-nav {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border: none;
   border-radius: 8px;
@@ -278,7 +278,7 @@ html[data-theme='dark'] .portal-nav__link--active {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   margin-left: 4px;
   border: 1px solid var(--c-primary);
@@ -303,7 +303,7 @@ html[data-theme='dark'] .portal-nav__link--active {
 .portal-nav__login {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   color: var(--c-text-secondary);
   font-size: 14px;
@@ -314,7 +314,7 @@ html[data-theme='dark'] .portal-nav__link--active {
 .portal-nav__register {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
   background: var(--c-primary);
@@ -351,7 +351,7 @@ html[data-theme='dark'] .portal-nav__link--active {
   background: transparent;
   color: var(--c-text-secondary);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
   transition: background .15s, color .15s;
@@ -385,7 +385,7 @@ html[data-theme='dark'] .theme-btn.active {
 .dropdown__heading {
   padding: 6px 10px 7px;
   color: var(--c-text-muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;

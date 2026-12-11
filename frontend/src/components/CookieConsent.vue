@@ -213,7 +213,7 @@ html[data-theme='light'] .cookie-consent-bar__btn--ghost {
   }
 
   .cookie-consent-bar__text {
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .cookie-consent-bar__title,
@@ -224,13 +224,13 @@ html[data-theme='light'] .cookie-consent-bar__btn--ghost {
 
   .cookie-consent-bar__desc {
     display: block;
-    font-size: 13px;
+    font-size: 14px;
   }
 
   .cookie-consent-bar__btn {
     min-height: 36px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: 14px;
   }
 }
 </style>

@@ -337,7 +337,7 @@ onUnmounted(() => {
 .pwd-toggle { position: absolute; top: 50%; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; transform: translateY(-50%); border: 0; border-radius: 8px; background: transparent; color: var(--c-text-muted); cursor: pointer; }
 .pwd-toggle:hover { color: var(--c-primary); background: var(--c-primary-light); }
 .forgot-row { display: flex; justify-content: flex-end; margin: -6px 0 14px; }
-.forgot-link { font-size: 13px; color: var(--c-primary); }
+.forgot-link { font-size: 14px; color: var(--c-primary); }
 .forgot-link:hover { text-decoration: underline; }
 
 .error-banner {
@@ -362,7 +362,7 @@ onUnmounted(() => {
   border-radius: 50%;
   background: var(--c-danger, #ff453a);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: bold;
   flex-shrink: 0;
 }

@@ -713,7 +713,7 @@ html[data-theme='dark'] .hero__content p { color: rgba(255, 255, 255, .82); }
   border-radius: 999px;
   color: var(--event-meta);
   background: rgba(128, 128, 128, .14);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   vertical-align: 1px;
 }
@@ -763,7 +763,7 @@ html[data-theme='dark'] .status-bar__hint { color: rgba(255, 255, 255, .68); }
 .section-subtitle {
   margin: 6px 0 0;
   color: var(--c-text-muted);
-  font-size: 12px;
+  font-size: 14px;
   letter-spacing: .01em;
 }
 .section-link {
@@ -777,7 +777,7 @@ html[data-theme='dark'] .status-bar__hint { color: rgba(255, 255, 255, .68); }
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   color: #1D4ED8;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   transition: color .2s ease;
@@ -875,7 +875,7 @@ html[data-theme='dark'] .event-card:hover {
 .event-card__mon {
   margin-top: 4px;
   color: rgba(255, 255, 255, .66);
-  font-size: 9px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: .12em;
 }
@@ -884,7 +884,7 @@ html[data-theme='dark'] .event-card:hover {
   overflow: hidden;
   margin: 0 0 5px;
   color: var(--event-title);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .32);
   text-overflow: ellipsis;
@@ -894,7 +894,7 @@ html[data-theme='dark'] .event-card:hover {
   overflow: hidden;
   margin: 0;
   color: var(--event-meta);
-  font-size: 11px;
+  font-size: 14px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .28);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -904,7 +904,7 @@ html[data-theme='dark'] .event-card:hover {
   border: 0;
   background: var(--event-badge-bg);
   color: var(--event-badge-text);
-  font-size: 10px;
+  font-size: 14px;
   opacity: 1;
 }
 
@@ -920,7 +920,7 @@ html[data-theme='dark'] .event-card:hover {
   text-align: center;
 }
 .empty-state__icon { margin-bottom: 8px; color: var(--c-primary); font-size: 18px; }
-.empty-state p { margin: 0 0 14px; font-size: 13px; }
+.empty-state p { margin: 0 0 14px; font-size: 14px; }
 html[data-theme='dark'] .empty-state { color: rgba(255, 255, 255, .52); }
 
 /* Leaderboard + about */
@@ -957,7 +957,7 @@ html[data-theme='dark'] .empty-state { color: rgba(255, 255, 255, .52); }
   gap: 12px;
   padding: 11px 10px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 14px;
 }
 .leaderboard-panel .rank-item:nth-child(odd) { background: var(--row-bg); }
 .rank-index {
@@ -968,7 +968,7 @@ html[data-theme='dark'] .empty-state { color: rgba(255, 255, 255, .52); }
   height: 24px;
   border-radius: 7px;
   color: var(--c-text-muted);
-  font-size: 10px;
+  font-size: 14px;
   font-weight: 700;
 }
 .rank-index--top {
@@ -984,10 +984,10 @@ html[data-theme='dark'] .empty-state { color: rgba(255, 255, 255, .52); }
   white-space: nowrap;
 }
 .rank-points { color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
-.rank-points small { color: var(--c-text-muted); font-size: 10px; }
-.rank-empty { padding: 20px 4px; color: var(--c-text-muted); font-size: 12px; line-height: 1.75; }
+.rank-points small { color: var(--c-text-muted); font-size: 14px; }
+.rank-empty { padding: 20px 4px; color: var(--c-text-muted); font-size: 14px; line-height: 1.75; }
 .rank-empty p { margin: 0 0 10px; }
-.rank-login { color: var(--c-primary); font-size: 12px; font-weight: 600; text-decoration: none; }
+.rank-login { color: var(--c-primary); font-size: 14px; font-weight: 600; text-decoration: none; }
 .rank-login:hover { text-decoration: underline; }
 html[data-theme='dark'] .leaderboard-panel .rank-user { color: #fff; }
 html[data-theme='dark'] .leaderboard-panel .rank-points { color: rgba(255, 255, 255, .62); }
@@ -1007,7 +1007,7 @@ html[data-theme='dark'] .rank-index--top { color: #d9b36b; }
 .about-panel__text {
   margin: 0;
   color: var(--c-text-secondary);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.85;
 }
 .about-panel__links {
@@ -1019,7 +1019,7 @@ html[data-theme='dark'] .rank-index--top { color: #d9b36b; }
 .about-panel__links a,
 .about-panel__cta {
   color: var(--c-primary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
 }
@@ -1125,7 +1125,7 @@ html[data-theme='dark'] .about-panel__text { color: rgba(255, 255, 255, .56); }
 .feature-card p {
   margin: 0;
   color: var(--event-meta);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.75;
 }
 html[data-theme='dark'] .feature-card__icon {
@@ -1168,8 +1168,8 @@ html[data-theme='dark'] .feature-card__icon {
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
-.live-stat span { margin-top: 12px; color: var(--event-title); font-size: 13px; font-weight: 600; }
-.live-stat small { margin-top: 6px; color: var(--event-meta); font-size: 11px; line-height: 1.6; }
+.live-stat span { margin-top: 12px; color: var(--event-title); font-size: 14px; font-weight: 600; }
+.live-stat small { margin-top: 6px; color: var(--event-meta); font-size: 14px; line-height: 1.6; }
 
 /* ---------- 热门航线 / 活动 Bento ---------- */
 .section--bento { padding-top: 64px; }
@@ -1207,7 +1207,7 @@ html[data-theme='dark'] .feature-card__icon {
 .bento-card__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .bento-card__label {
   color: var(--event-meta);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .02em;
 }
@@ -1225,8 +1225,8 @@ html[data-theme='dark'] .feature-card__icon {
   white-space: nowrap;
 }
 .bento-card--hero .bento-card__body h3 { font-size: clamp(23px, 3vw, 32px); white-space: normal; }
-.bento-card__body p { margin: 0; color: var(--event-meta); font-size: 12px; line-height: 1.7; }
-.bento-card__note { display: block; margin-top: 14px; color: var(--event-meta); font-size: 11px; }
+.bento-card__body p { margin: 0; color: var(--event-meta); font-size: 14px; line-height: 1.7; }
+.bento-card__note { display: block; margin-top: 14px; color: var(--event-meta); font-size: 14px; }
 .bento-card :deep(.badge) {
   border: 1px solid rgba(37, 99, 235, .14);
   background: rgba(37, 99, 235, .08);
@@ -1244,7 +1244,7 @@ html[data-theme='dark'] .bento-card :deep(.badge) {
   margin-top: 30px;
   color: var(--event-meta);
   font-family: var(--ui-font);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: .06em;
 }
