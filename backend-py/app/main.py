@@ -58,6 +58,9 @@ async def lifespan(app: FastAPI):
         from app.services.users import ensure_verification_schema as _ensure_verification_schema
 
         await _ensure_verification_schema()
+        from app.services.two_factor import ensure_schema as _ensure_two_factor_schema
+
+        await _ensure_two_factor_schema()
         from app.services.login_challenge import ensure_table as _ensure_login_challenge_table
 
         await _ensure_login_challenge_table()

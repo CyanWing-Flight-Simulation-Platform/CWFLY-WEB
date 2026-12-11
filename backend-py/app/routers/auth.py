@@ -45,6 +45,7 @@ from app.services.mailer import (
     verify_code,
 )
 from app.services import audit_log, token_state
+from app.services import two_factor as twofa
 from app.services import webauthn_service as wa
 from app.services.token import (
     TokenError,
@@ -176,6 +177,7 @@ def user_payload(user: dict[str, Any]) -> dict[str, Any]:
         "permissions": user.get("permissions") or "",
         "fsdLevel": user.get("fsdLevel") or 0,
         "createdAt": user.get("createdAt"),
+        "twoFactorEnabled": bool(user.get("two_factor_enabled") or 0),
     }
 
 
@@ -338,6 +340,11 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
     user_agent = get_user_agent(request)
     device_fp = get_device_fp(request)
 
+    try:
+        await twofa.ensure_schema()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[auth] 2FA 字段初始化失败: %s", exc)
+
     if device_fp and await is_device_banned(device_fp):
         try:
             await users.insert_login_log(
@@ -389,6 +396,32 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
         return fail(401, "CID 或密码错误")
 
     await clear_login_failures(db, cid)
+
+    # 二级验证：密码正确后不签发 access token，只发 5 分钟临时挑战令牌。
+    # 动态码验证通过后才在 /auth/2fa/login-verify 中换取正式 JWT。
+    if int(user.get("two_factor_enabled") or 0):
+        challenge = twofa.create_challenge_token(str(user.get("cid") or cid))
+        await _safe_login_log(
+            db, cid, ip, user_agent, device_fp, False, "two_factor_required"
+        )
+        await audit_log.write(
+            db,
+            "login_two_factor_required",
+            "登录需要二级验证",
+            str(cid or ""),
+            target_type="user",
+            target_id=cid,
+        )
+        return JSJSONResponse(
+            {
+                "success": True,
+                "require2FA": True,
+                "data": {
+                    "challengeToken": challenge,
+                    "message": "请输入身份验证器中的 6 位动态验证码",
+                },
+            }
+        )
 
     # 同步 FSD 密码哈希（兼容老用户）
     if not user.get("fsdPasswordHash") or len(str(user.get("fsdPasswordHash"))) != 64:
@@ -525,6 +558,155 @@ async def login_verify(request: Request, db: AsyncSession = Depends(get_db)) -> 
     set_auth_cookies(response, request, token)
     _issue_trusted_device(response, request, user)
     return response
+
+
+# ============================ 二级验证（TOTP） ============================
+@router.get("/2fa/status")
+async def two_factor_status(
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+) -> Any:
+    try:
+        state = await twofa.get_state(db, current.cid)
+        enabled = bool(state and int(state.get("two_factor_enabled") or 0))
+        return ok({"enabled": enabled})
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA status: %s", exc)
+        return fail(500, "获取二级验证状态失败")
+
+
+@router.post("/2fa/setup")
+async def two_factor_setup(
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+) -> Any:
+    try:
+        state = await twofa.get_state(db, current.cid)
+        if state and int(state.get("two_factor_enabled") or 0):
+            return fail(400, "二级验证已开启")
+        secret = twofa.generate_secret()
+        await twofa.save_pending_secret(db, current.cid, secret)
+        user = await users.find_user_public(db, current.cid)
+        uri = twofa.provisioning_uri(
+            secret, str(current.cid), str((user or {}).get("username") or "")
+        )
+        return ok(
+            {
+                "otpauthUrl": uri,
+                "qrCodeUrl": twofa.qr_data_uri(uri),
+                "manualKey": secret,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA setup: %s", exc)
+        return fail(500, "生成二级验证密钥失败")
+
+
+@router.post("/2fa/enable")
+async def two_factor_enable(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        state = await twofa.get_state(db, current.cid)
+        if state and int(state.get("two_factor_enabled") or 0):
+            return fail(400, "二级验证已开启")
+        secret = twofa.decrypt_secret((state or {}).get("two_factor_secret"))
+        if not secret:
+            return fail(400, "请先获取二维码")
+        if not twofa.verify_totp(secret, body.get("code")):
+            return fail(400, "动态验证码错误")
+        await twofa.set_enabled(db, current.cid, True)
+        return ok({"enabled": True}, message="二级验证已开启")
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA enable: %s", exc)
+        return fail(500, "开启二级验证失败")
+
+
+@router.post("/2fa/disable")
+async def two_factor_disable(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current: CurrentUser = Depends(get_current_user),
+) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        state = await twofa.get_state(db, current.cid)
+        if not state or not int(state.get("two_factor_enabled") or 0):
+            return fail(400, "二级验证未开启")
+        secret = twofa.decrypt_secret(state.get("two_factor_secret"))
+        if not twofa.verify_totp(secret, body.get("code")):
+            return fail(400, "动态验证码错误")
+        await twofa.set_enabled(db, current.cid, False)
+        return ok({"enabled": False}, message="二级验证已关闭")
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA disable: %s", exc)
+        return fail(500, "关闭二级验证失败")
+
+
+@router.post(
+    "/2fa/login-verify",
+    dependencies=[Depends(login_limiter), Depends(require_pow_token)],
+)
+async def two_factor_login_verify(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    challenge_token = body.get("challengeToken")
+    code = body.get("code")
+    if not challenge_token:
+        return fail(400, "登录验证已失效，请重新登录")
+    try:
+        decoded = twofa.verify_challenge_token(str(challenge_token))
+    except ValueError as exc:
+        return fail(401, str(exc))
+    cid = str(decoded.get("cid") or "")
+    try:
+        user = await users.find_user_with_credentials(db, cid)
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA login query: %s", exc)
+        return fail(500, "登录失败，请稍后重试")
+    if not user or not int(user.get("two_factor_enabled") or 0):
+        return fail(400, "二级验证未开启")
+    secret = twofa.decrypt_secret(user.get("two_factor_secret"))
+    if not twofa.verify_totp(secret, code):
+        await record_login_failure(db, cid, get_client_ip(request))
+        return fail(400, "动态验证码错误")
+    twofa.consume_challenge(decoded)
+    try:
+        await clear_login_failures(db, cid)
+        ip = get_client_ip(request)
+        await _clear_login_limiter(ip)
+        await _safe_login_log(
+            db, cid, ip, get_user_agent(request), get_device_fp(request), True, ""
+        )
+        await audit_log.write(
+            db,
+            "login_success",
+            "二级验证通过，登录成功",
+            cid,
+            target_type="user",
+            target_id=cid,
+        )
+        token = sign_token(user)
+        response = auth_ok(request, token, {"token": token, "user": user_payload(user)})
+        _issue_trusted_device(response, request, user)
+        return response
+    except Exception as exc:  # noqa: BLE001
+        log.error("[auth] 2FA login-verify: %s", exc)
+        return fail(500, "登录失败，请稍后重试")
 
 
 # ============================ 标准 WebAuthn / Passkey ============================

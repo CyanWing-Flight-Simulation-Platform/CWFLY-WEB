@@ -5,20 +5,74 @@
       <p>管理您的账号信息</p>
     </div>
 
-    <!-- 头像（只能使用绑定 QQ 的 QQ 头像） -->
+    <!-- 头像：本地选择后上传到站内 uploads/avatars，刷新后仍使用服务端地址 -->
     <div class="card p-lg mb-lg">
       <h3 class="mb-md">头像</h3>
-      <div class="flex items-center gap-md">
+      <div class="flex items-center gap-md profile-avatar-row">
         <UserAvatar
+          v-if="avatarUrl"
           class="profile-avatar"
           :src="avatarUrl"
           :name="user.username"
           :size="80"
         />
-        <div>
-          <p class="text-sm text-muted">头像跟随绑定的 QQ 号自动生成，不支持上传自定义头像。</p>
-          <p class="text-xs text-muted mt-sm">在下方「QQ 绑定」中填写/修改 QQ 号即可自动更新头像；解绑 QQ 后显示默认头像。</p>
+        <span v-else class="profile-avatar-placeholder" role="img" aria-label="默认头像">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M12 14c-4 0-6 2-6 4v2h12v-2c0-2-2-4-6-4z" />
+          </svg>
+        </span>
+        <div class="profile-avatar-copy">
+          <p class="text-sm text-muted">支持 JPG / PNG，单张不超过 2MB；上传后显示为账号头像。</p>
+          <input
+            ref="avatarFileInput"
+            type="file"
+            class="avatar-file-input"
+            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+            @change="onAvatarFile"
+          />
+          <button
+            type="button"
+            class="avatar-upload-btn"
+            :disabled="avatarUploading"
+            @click="avatarFileInput?.click()"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 16V4M7 9l5-5 5 5" />
+              <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+            </svg>
+            {{ avatarUploading ? '上传中…' : '上传 / 更换头像' }}
+          </button>
+          <p v-if="avatarMsg" class="text-xs mt-sm" :style="{ color: avatarMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ avatarMsg }}</p>
         </div>
+      </div>
+    </div>
+
+    <!-- 安全设置：TOTP 二级验证 -->
+    <div class="card p-lg mb-lg profile-card security-card">
+      <div class="security-card__head">
+        <div>
+          <h3 class="mb-sm">安全设置</h3>
+          <p class="text-sm text-muted">修改密码、绑定邮箱等敏感操作可要求二次验证。</p>
+        </div>
+        <span class="security-badge" :class="{ 'security-badge--on': twoFactorEnabled }">
+          {{ twoFactorEnabled ? '已开启' : '未开启' }}
+        </span>
+      </div>
+      <div class="security-row">
+        <div class="security-row__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="10" width="16" height="11" rx="3" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+          </svg>
+        </div>
+        <div class="security-row__copy">
+          <strong>二级验证（2FA）</strong>
+          <p>使用 Microsoft / Google Authenticator 等身份验证器生成的 6 位动态码。</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" @click="openTwoFactorSettings">
+          {{ twoFactorEnabled ? '关闭 2FA' : '开启 2FA' }}
+        </button>
       </div>
     </div>
 
@@ -198,6 +252,50 @@
         <p v-if="pwdMsg" class="text-sm mt-sm" :style="{ color: pwdMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ pwdMsg }}</p>
       </div>
     </div>
+
+    <AppModal v-model:open="twoFactorSetupOpen" title="开启二级验证" width="460px">
+      <div v-if="twoFactorSetupLoading" class="twofa-setup-loading" aria-busy="true">
+        <Skeleton :lines="3" :height="16" />
+      </div>
+      <div v-else class="twofa-setup">
+        <p class="text-sm text-muted">使用身份验证器 App（Microsoft / Google Authenticator 等）扫描二维码，然后输入生成的 6 位动态码。</p>
+        <div class="twofa-qr-box">
+          <img v-if="twoFactorQr" :src="twoFactorQr" alt="二级验证二维码" width="188" height="188" />
+          <Skeleton v-else :lines="4" :height="24" />
+        </div>
+        <p v-if="twoFactorManualKey" class="twofa-manual">
+          无法扫码？手动密钥：<code>{{ twoFactorManualKey }}</code>
+        </p>
+        <label class="text-sm font-bold mb-sm" for="twofa-setup-code" style="display:block;">动态验证码</label>
+        <input
+          id="twofa-setup-code"
+          v-model="twoFactorSetupCode"
+          class="input twofa-code-input"
+          inputmode="numeric"
+          maxlength="6"
+          autocomplete="one-time-code"
+          placeholder="输入 6 位动态码"
+          @input="twoFactorSetupCode = twoFactorSetupCode.replace(/\D/g, '').slice(0, 6)"
+        />
+        <p v-if="twoFactorSetupErr" class="text-sm mt-sm" style="color:var(--c-danger);">{{ twoFactorSetupErr }}</p>
+        <div class="flex gap-sm mt-md">
+          <button type="button" class="btn btn-outline" @click="closeTwoFactorSetup">取消</button>
+          <button type="button" class="btn btn-primary" :disabled="twoFactorSetupConfirming || twoFactorSetupCode.length !== 6" @click="confirmTwoFactorSetup">
+            {{ twoFactorSetupConfirming ? '确认中…' : '确认开启' }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
+    <TwoFactorPrompt
+      v-model:open="twoFactorPromptOpen"
+      :title="twoFactorPromptPurpose === 'disable' ? '关闭二级验证' : '二级验证'"
+      :description="twoFactorPromptPurpose === 'disable' ? '关闭后，登录与敏感操作将不再要求动态验证码。请输入当前动态码确认。' : '该操作属于敏感操作，请输入身份验证器中的 6 位动态验证码。'"
+      :loading="twoFactorPromptLoading"
+      :error="twoFactorPromptError"
+      @submit="submitTwoFactorPrompt"
+      @close="resetTwoFactorPrompt"
+    />
   </div>
 </template>
 
@@ -205,10 +303,12 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { useUserStore } from '@/store/user'
 import { navLayout, narrowScreen, setNavLayout } from '@/utils/navLayout'
-import api, { authApi, profileApi, userOauthApi } from '@/api'
+import api, { authApi, profileApi, twoFactorApi, userOauthApi } from '@/api'
 import { createPasskey, isPlatformPasskeyAvailable, isPasskeyUnsupportedBrowser } from '@/utils/passkey'
 import { confirmDialog } from '@/utils/confirm'
 import { showToast } from '@/utils/banner'
+import AppModal from '@/components/base/AppModal.vue'
+import TwoFactorPrompt from '@/components/security/TwoFactorPrompt.vue'
 import Skeleton from '@/components/base/Skeleton.vue'
 import UserAvatar from '@/components/base/UserAvatar.vue'
 import UserTag from '@/components/base/UserTag.vue'
@@ -220,6 +320,23 @@ const profileData = ref(null)
 const avatarUrl = computed(() => profileData.value?.avatar || '')
 const totalFlightHours = computed(() => formatHours(profileData.value?.totalFlightHours))
 const totalControllerHours = computed(() => formatHours(profileData.value?.totalControllerHours))
+const avatarFileInput = ref(null)
+const avatarUploading = ref(false)
+const avatarMsg = ref('')
+const avatarMsgType = ref('ok')
+
+const twoFactorEnabled = computed(() => !!profileData.value?.twoFactorEnabled)
+const twoFactorSetupOpen = ref(false)
+const twoFactorSetupLoading = ref(false)
+const twoFactorSetupConfirming = ref(false)
+const twoFactorQr = ref('')
+const twoFactorManualKey = ref('')
+const twoFactorSetupCode = ref('')
+const twoFactorSetupErr = ref('')
+const twoFactorPromptOpen = ref(false)
+const twoFactorPromptLoading = ref(false)
+const twoFactorPromptError = ref('')
+const twoFactorPromptPurpose = ref('password')
 
 const bind = reactive({ email: '', qq: '', verifyCode: '' })
 const bindLoading = ref(false)
@@ -308,6 +425,126 @@ onMounted(async () => {
   loadPasskeys()
   loadOauthApps()
 })
+
+// ==================== 头像上传 ====================
+async function onAvatarFile(e) {
+  const file = e.target.files?.[0]
+  if (e.target) e.target.value = ''
+  if (!file) return
+  avatarMsg.value = ''
+  const isJpg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)
+  const isPng = file.type === 'image/png' || /\.png$/i.test(file.name)
+  if (!isJpg && !isPng) {
+    avatarMsg.value = '仅支持 JPG / PNG 图片'
+    avatarMsgType.value = 'err'
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    avatarMsg.value = '头像不能超过 2MB'
+    avatarMsgType.value = 'err'
+    return
+  }
+  avatarUploading.value = true
+  try {
+    const formData = new FormData()
+    formData.append('avatar', file)
+    const res = await profileApi.uploadAvatar(formData)
+    profileData.value = { ...profileData.value, avatar: res.data.avatar }
+    user.setProfile({ ...user.profile, avatar: res.data.avatar })
+    avatarMsg.value = '头像已更新'
+    avatarMsgType.value = 'ok'
+  } catch (err) {
+    avatarMsg.value = err?.response?.data?.message || err?.message || '上传失败'
+    avatarMsgType.value = 'err'
+  } finally {
+    avatarUploading.value = false
+  }
+}
+
+// ==================== 二级验证 ====================
+function openTwoFactorSettings() {
+  twoFactorSetupErr.value = ''
+  if (twoFactorEnabled.value) {
+    twoFactorPromptPurpose.value = 'disable'
+    twoFactorPromptError.value = ''
+    twoFactorPromptOpen.value = true
+    return
+  }
+  twoFactorSetupOpen.value = true
+  loadTwoFactorSetup()
+}
+
+async function loadTwoFactorSetup() {
+  twoFactorSetupLoading.value = true
+  twoFactorQr.value = ''
+  twoFactorManualKey.value = ''
+  twoFactorSetupCode.value = ''
+  try {
+    const res = await twoFactorApi.setup()
+    twoFactorQr.value = res.data?.qrCodeUrl || ''
+    twoFactorManualKey.value = res.data?.manualKey || ''
+  } catch (e) {
+    twoFactorSetupErr.value = e?.response?.data?.message || e?.message || '生成二维码失败'
+  } finally {
+    twoFactorSetupLoading.value = false
+  }
+}
+
+function closeTwoFactorSetup() {
+  twoFactorSetupOpen.value = false
+  twoFactorSetupCode.value = ''
+  twoFactorSetupErr.value = ''
+}
+
+async function confirmTwoFactorSetup() {
+  if (twoFactorSetupCode.value.length !== 6) return
+  twoFactorSetupConfirming.value = true
+  twoFactorSetupErr.value = ''
+  try {
+    await twoFactorApi.enable(twoFactorSetupCode.value)
+    profileData.value = { ...profileData.value, twoFactorEnabled: true }
+    user.setProfile({ ...user.profile, twoFactorEnabled: true })
+    closeTwoFactorSetup()
+    showToast('二级验证已开启', { type: 'success' })
+  } catch (e) {
+    twoFactorSetupErr.value = e?.response?.data?.message || e?.message || '验证码错误'
+  } finally {
+    twoFactorSetupConfirming.value = false
+  }
+}
+
+function resetTwoFactorPrompt() {
+  twoFactorPromptError.value = ''
+  twoFactorPromptLoading.value = false
+}
+
+async function submitTwoFactorPrompt(code) {
+  twoFactorPromptLoading.value = true
+  twoFactorPromptError.value = ''
+  try {
+    let ok = false
+    if (twoFactorPromptPurpose.value === 'disable') ok = await performDisableTwoFactor(code)
+    else if (twoFactorPromptPurpose.value === 'email') ok = await performVerifyEmail(code)
+    else ok = await performChangePwd(code)
+    if (ok) twoFactorPromptOpen.value = false
+    else if (!twoFactorPromptError.value) twoFactorPromptError.value = '验证失败，请确认动态验证码与操作条件'
+  } finally {
+    twoFactorPromptLoading.value = false
+  }
+}
+
+async function performDisableTwoFactor(code) {
+  try {
+    await twoFactorApi.disable(code)
+    profileData.value = { ...profileData.value, twoFactorEnabled: false }
+    user.setProfile({ ...user.profile, twoFactorEnabled: false })
+    showToast('二级验证已关闭', { type: 'success' })
+    return true
+  } catch (e) {
+    twoFactorPromptError.value = e?.response?.data?.message || e?.message || '动态验证码错误'
+    return false
+  }
+}
 
 // ==================== 已授权应用 ====================
 async function loadOauthApps() {
@@ -448,17 +685,33 @@ async function sendVerifyCode() {
 
 async function verifyEmail() {
   if (!bind.verifyCode) return alert('请输入验证码')
+  if (twoFactorEnabled.value) {
+    twoFactorPromptPurpose.value = 'email'
+    twoFactorPromptError.value = ''
+    twoFactorPromptOpen.value = true
+    return
+  }
+  await performVerifyEmail('')
+}
+
+async function performVerifyEmail(twoFactorCode) {
   verifyLoading.value = true
   try {
-    await api.post('/profile/verify-email', { email: bind.email, code: bind.verifyCode })
+    await api.post('/profile/verify-email', {
+      email: bind.email,
+      code: bind.verifyCode,
+      ...(twoFactorCode ? { twoFactorCode } : {})
+    })
     bindMsg.value = '邮箱验证成功'
     bindMsgType.value = 'ok'
     showVerifyInput.value = false
     bind.verifyCode = ''
     profileData.value.email = bind.email
+    return true
   } catch (e) {
-    bindMsg.value = '验证失败: ' + e.message
+    bindMsg.value = '验证失败: ' + (e?.response?.data?.message || e.message)
     bindMsgType.value = 'err'
+    return false
   } finally { verifyLoading.value = false }
 }
 
@@ -469,9 +722,9 @@ async function saveBind() {
     // 邮箱已通过「发送验证码+验证」(verify-email) 流程单独保存,
     // 后端已禁止 PUT /info 改邮箱(安全加固), 此处仅提交 QQ 等其他字段
     const res = await profileApi.updateInfo({ qq: bind.qq })
-    bindMsg.value = '绑定信息已保存，头像已同步为 QQ 头像'
+    bindMsg.value = '绑定信息已保存'
     bindMsgType.value = 'ok'
-    profileData.value = res.data
+    profileData.value = { ...profileData.value, ...res.data }
     // 同步本地用户缓存，刷新/跳转后顶栏使用新的 QQ 头像
     if (user.profile) {
       user.setProfile({ ...user.profile, qq: res.data.qq, avatar: res.data.avatar })
@@ -540,15 +793,31 @@ async function removePasskey(item) {
 
 async function changePwd() {
   if (pwd.value.newP !== pwd.value.confirm) { pwdMsg.value = '两次密码不一致'; pwdMsgType.value = 'err'; return }
+  if (twoFactorEnabled.value) {
+    twoFactorPromptPurpose.value = 'password'
+    twoFactorPromptError.value = ''
+    twoFactorPromptOpen.value = true
+    return
+  }
+  await performChangePwd('')
+}
+
+async function performChangePwd(twoFactorCode) {
   pwdLoading.value = true
   try {
-    await profileApi.update({ oldPassword: pwd.value.old, newPassword: pwd.value.newP })
+    await profileApi.update({
+      oldPassword: pwd.value.old,
+      newPassword: pwd.value.newP,
+      ...(twoFactorCode ? { twoFactorCode } : {})
+    })
     pwdMsg.value = '密码修改成功'
     pwdMsgType.value = 'ok'
     pwd.value = { old: '', newP: '', confirm: '' }
+    return true
   } catch (e) {
-    pwdMsg.value = e.message
+    pwdMsg.value = e?.response?.data?.message || e.message
     pwdMsgType.value = 'err'
+    return false
   } finally {
     pwdLoading.value = false
   }
@@ -637,6 +906,90 @@ async function changePwd() {
 
 /* 头像容器边框交给页面，圆形裁剪/加载失败回退逻辑在 UserAvatar 内 */
 .profile-avatar { border: 3px solid var(--c-border); }
+.profile-avatar-row { align-items: flex-start; }
+.profile-avatar-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 80px;
+  height: 80px;
+  border: 3px solid var(--c-border);
+  border-radius: 50%;
+  color: #fff;
+  background: linear-gradient(145deg, #64748b, #94a3b8);
+}
+.profile-avatar-placeholder svg { width: 58%; height: 58%; }
+.profile-avatar-copy { min-width: 0; }
+.avatar-file-input { display: none; }
+.avatar-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  margin-top: 10px;
+  padding: 0 15px;
+  border: 1px solid rgba(255, 255, 255, .72);
+  border-radius: 12px;
+  color: #0a84ff;
+  background: rgba(255, 255, 255, .55);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, .08), inset 0 1px 0 rgba(255, 255, 255, .8);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform .16s ease, background .16s ease;
+}
+.avatar-upload-btn:hover { background: rgba(255, 255, 255, .78); transform: translateY(-1px); }
+.avatar-upload-btn:disabled { opacity: .6; cursor: wait; transform: none; }
+.security-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.security-card__head h3 { margin-bottom: 5px; }
+.security-badge {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: #64748b;
+  background: rgba(100, 116, 139, .12);
+  font-size: 12px;
+  font-weight: 650;
+}
+.security-badge--on { color: #147a3c; background: rgba(36, 138, 61, .12); }
+.security-row { display: flex; align-items: center; gap: 13px; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(0, 0, 0, .05); }
+.security-row__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #0a84ff;
+  background: rgba(10, 132, 255, .1);
+}
+.security-row__copy { flex: 1; min-width: 0; }
+.security-row__copy strong { display: block; color: #111827; font-size: 14px; }
+.security-row__copy p { margin: 4px 0 0; color: #6b7280; font-size: 12.5px; line-height: 1.6; }
+.twofa-setup { min-height: 40px; }
+.twofa-qr-box { display: grid; place-items: center; min-height: 204px; margin: 14px 0 8px; padding: 8px; border: 1px solid rgba(0, 0, 0, .06); border-radius: 16px; background: #fff; }
+.twofa-qr-box img { display: block; width: 188px; height: 188px; }
+.twofa-manual { margin: 0 0 14px; color: #64748b; font-size: 12px; overflow-wrap: anywhere; }
+.twofa-manual code { color: #334155; font-size: 12px; }
+.twofa-code-input { letter-spacing: .25em; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+.twofa-setup-loading { padding: 10px 0; }
+
+@media (max-width: 560px) {
+  .profile-avatar-row { align-items: center; }
+  .security-row { align-items: flex-start; flex-wrap: wrap; }
+  .security-row .btn { margin-left: 53px; }
+}
+:global(html[data-theme='dark']) .security-row__copy strong { color: #f5f7fb; }
+:global(html[data-theme='dark']) .security-row__copy p { color: #a7b0c0; }
+:global(html[data-theme='dark']) .avatar-upload-btn {
+  border-color: rgba(255, 255, 255, .13);
+  background: rgba(255, 255, 255, .08);
+}
+:global(html[data-theme='dark']) .twofa-qr-box { border-color: rgba(255, 255, 255, .1); }
 .fsd-level-badge {
   display: inline-block;
   width: fit-content;

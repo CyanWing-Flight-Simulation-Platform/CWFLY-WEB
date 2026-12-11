@@ -3,7 +3,7 @@ import { getDeviceFp } from '@/utils/deviceFp'
 import { applyPowHeader, getPowToken, waitForPowToken } from '@/utils/pow'
 
 // 需 PoW 的敏感接口（相对 baseURL /api）：验证码、注册、找回/重置密码
-const POW_ENFORCED = ['/verify/send', '/auth/login', '/auth/login-verify', '/auth/register', '/auth/forgot-password', '/auth/reset-password']
+const POW_ENFORCED = ['/verify/send', '/auth/login', '/auth/login-verify', '/auth/2fa/login-verify', '/auth/register', '/auth/forgot-password', '/auth/reset-password']
 import { isWithinActiveWindow } from '@/utils/jwt'
 import { showBanner, navigateToLoginAfterBanner } from '@/utils/banner'
 import { safeRedirectPath } from '@/utils/redirect'
@@ -203,7 +203,18 @@ export const pointsApi = {
 export const profileApi = {
   get: () => api.get('/profile'),
   update: (data) => api.put('/profile', data),
-  updateInfo: (data) => api.put('/profile/info', data)
+  updateInfo: (data) => api.put('/profile/info', data),
+  uploadAvatar: (formData) => api.post('/profile/avatar', formData, {
+    headers: { 'Content-Type': undefined }
+  })
+}
+
+export const twoFactorApi = {
+  status: () => api.get('/auth/2fa/status'),
+  setup: () => api.post('/auth/2fa/setup'),
+  enable: (code) => api.post('/auth/2fa/enable', { code }),
+  disable: (code) => api.post('/auth/2fa/disable', { code }),
+  loginVerify: (challengeToken, code) => api.post('/auth/2fa/login-verify', { challengeToken, code })
 }
 
 // 个人中心「已授权应用」（第三方授权管理）

@@ -16,11 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # 与 Node findUserWithCredentials 完全相同的字段集合与顺序
 _CRED_SQL = (
     "SELECT id, cid, username, `password`, rating, permissions, fsdLevel, email, qq, avatar, "
-    "createdAt, fsdPasswordHash "
+    "createdAt, fsdPasswordHash, two_factor_secret, two_factor_enabled "
     "FROM `User` WHERE cid = :cid LIMIT 1"
 )
 
-_PUBLIC_COLS = "cid, username, rating, permissions, fsdLevel, createdAt"
+_PUBLIC_COLS = (
+    "cid, username, rating, permissions, fsdLevel, createdAt, two_factor_enabled"
+)
 
 
 def _row_to_dict(row: Any) -> dict[str, Any]:

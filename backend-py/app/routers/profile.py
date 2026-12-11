@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Request, UploadFile
@@ -28,6 +29,7 @@ from app.services import mailer
 from app.services import profile_store as ps
 from app.services import profile_uploads as pu
 from app.services import token_state
+from app.services import two_factor as twofa
 from app.services.token import sign_token
 from app.services.zh_time_service import zh_locale
 from app.utils.json_compat import JSJSONResponse
@@ -45,6 +47,57 @@ BG_PUBLIC_URL = "/api/profile/bg-image"
 # 防止把任意 URL 写进数据库后被前端当链接/HTML 渲染。
 ALLOWED_AVATAR_PREFIXES = ("/uploads/avatars/",)
 ALLOWED_AVATAR_HOSTS = ("q1.qlogo.cn", "q.qlogo.cn")
+
+AVATAR_DIR = Path("uploads/avatars")
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+
+
+def _avatar_url(value: Any) -> str:
+    """给站内头像追加 mtime 版本号，避免上传后浏览器继续使用旧缓存。"""
+    text_value = str(value or "")
+    if not text_value.startswith("/uploads/avatars/"):
+        return text_value
+    name = text_value[len("/uploads/avatars/") :]
+    path = AVATAR_DIR / name
+    try:
+        if path.is_file():
+            return f"{text_value}?v={int(path.stat().st_mtime)}"
+    except OSError:
+        pass
+    return text_value
+
+
+def _avatar_for_user(user: dict[str, Any]) -> str:
+    stored = user.get("avatar") or ""
+    if is_allowed_avatar(stored) and stored.startswith("/uploads/avatars/"):
+        return _avatar_url(stored)
+    if is_allowed_avatar(stored) and stored.startswith("https://"):
+        return stored
+    return _qq_avatar(user.get("qq"))
+
+
+def _avatar_ext(filename: str | None) -> str:
+    ext = Path(filename or "").suffix.lower()
+    if ext == ".jpeg":
+        ext = ".jpg"
+    return ext
+
+
+async def _check_second_factor(db: AsyncSession, cid: str, code: Any) -> str | None:
+    """开启 2FA 时，关键信息修改必须携带有效的 6 位动态码。"""
+    try:
+        state = await twofa.get_state(db, cid)
+    except Exception:
+        return "二级验证服务暂不可用"
+    if not state or not int(state.get("two_factor_enabled") or 0):
+        return None
+    if not code:
+        return "请输入二级验证码"
+    secret = twofa.decrypt_secret(state.get("two_factor_secret"))
+    if not twofa.verify_totp(secret, code):
+        return "二级验证码错误"
+    return None
 
 
 def is_allowed_avatar(value: Any) -> bool:
@@ -190,9 +243,10 @@ async def get_profile(
                 "fsdLevel": int(user.get("fsdLevel") or 0),
                 "email": user.get("email"),
                 "qq": user.get("qq"),
-                "avatar": _qq_avatar(user.get("qq")),
+                "avatar": _avatar_for_user(user),
                 "bgImage": BG_PUBLIC_URL if (user.get("bgImage") or "") else "",
                 "createdAt": user.get("createdAt"),
+                "twoFactorEnabled": bool(user.get("two_factor_enabled") or 0),
                 "totalFlightHours": hours["totalFlightHours"],
                 "totalControllerHours": hours["totalControllerHours"],
             }
@@ -261,6 +315,12 @@ async def update_password(
             if pw_err:
                 return _fail(400, pw_err)
 
+            second_factor_error = await _check_second_factor(
+                db, current.cid, body.get("twoFactorCode")
+            )
+            if second_factor_error:
+                return _fail(400, second_factor_error)
+
             await ps.update_password(
                 db,
                 current.cid,
@@ -315,14 +375,55 @@ async def update_password(
         return _fail(500, MESSAGE_OPERATION_FAILED)
 
 
-# ==================== POST /avatar 已停用（仅允许 QQ 头像） ====================
+# ==================== POST /avatar 上传头像（本地持久化） ====================
 @router.post("/avatar")
 async def upload_avatar(
     avatar: UploadFile | None = File(None),
     db: AsyncSession = Depends(get_db),
     current: CurrentUser = Depends(get_current_user),
 ) -> JSJSONResponse:
-    return _fail(403, "自定义头像已停用，请绑定 QQ 使用 QQ 头像")
+    if avatar is None:
+        return _fail(400, "请选择头像图片")
+    ext = _avatar_ext(avatar.filename)
+    if ext not in AVATAR_EXTENSIONS:
+        return _fail(400, "仅支持 JPG / PNG 图片")
+
+    raw = await avatar.read(AVATAR_MAX_BYTES + 1)
+    if len(raw) > AVATAR_MAX_BYTES:
+        return _fail(400, "头像不能超过 2MB")
+    if not pu.is_image_buffer(raw[:16]):
+        return _fail(400, "文件内容不是有效图片")
+    is_jpeg = raw[:3] == b"\xff\xd8\xff"
+    is_png = raw[:4] == b"\x89PNG"
+    if ext == ".png" and not is_png:
+        return _fail(400, "文件扩展名与内容不一致")
+    if ext == ".jpg" and not is_jpeg:
+        return _fail(400, "文件扩展名与内容不一致")
+
+    AVATAR_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"{current.cid}{ext}"
+    dest = AVATAR_DIR / filename
+    temp = dest.with_suffix(".tmp")
+    try:
+        temp.write_bytes(raw)
+        temp.replace(dest)
+        # 只保留当前格式，避免 jpg/png 切换后残留旧文件。
+        for other in (".jpg", ".png"):
+            if other != ext:
+                try:
+                    (AVATAR_DIR / f"{current.cid}{other}").unlink()
+                except FileNotFoundError:
+                    pass
+        url = f"/uploads/avatars/{filename}"
+        await ps.set_avatar(db, current.cid, url)
+        return _ok({"avatar": _avatar_url(url)}, message="头像已更新")
+    except Exception as exc:  # noqa: BLE001
+        log.error("[profile.py] 上传头像失败: %s", exc)
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        return _fail(500, MESSAGE_OPERATION_FAILED)
 
 
 # ==================== PUT /info 更新资料 ====================
@@ -351,8 +452,11 @@ async def update_info(
             if qq and not re.fullmatch(r"\d{5,12}", qq):
                 return _fail(400, "QQ 号格式不正确")
             data["qq"] = qq
-            # 头像只由 QQ 号生成；解绑 QQ 后清空，前端显示默认头像
-            data["avatar"] = _qq_avatar(qq)
+            # 已上传的自定义头像优先于 QQ 头像；没有自定义头像时才跟随 QQ 号。
+            existing = await ps.get_avatar(db, current.cid)
+            current_avatar = str((existing or {}).get("avatar") or "")
+            if not current_avatar.startswith("/uploads/avatars/"):
+                data["avatar"] = _qq_avatar(qq)
 
         await ps.update_info(db, current.cid, data)
 
@@ -369,7 +473,7 @@ async def update_info(
                 "fsdType": user.get("fsdType") or "PILOT",
                 "email": user.get("email"),
                 "qq": user.get("qq"),
-                "avatar": _qq_avatar(user.get("qq")),
+                "avatar": _avatar_for_user(user),
             },
             message="已更新",
         )
@@ -535,6 +639,12 @@ async def verify_email(
         taken = await ps.find_cid_by_email(db, email)
         if taken is not None and str(taken) != str(current.cid):
             return _fail(400, "该邮箱已被其他账号使用")
+
+        second_factor_error = await _check_second_factor(
+            db, current.cid, body.get("twoFactorCode")
+        )
+        if second_factor_error:
+            return _fail(400, second_factor_error)
 
         await ps.set_email_verified(db, current.cid, email)
         return _ok(message="邮箱验证成功")

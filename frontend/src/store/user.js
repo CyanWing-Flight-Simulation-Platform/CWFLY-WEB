@@ -71,6 +71,12 @@ export const useUserStore = defineStore('user', () => {
         loginChallenge: res.data?.loginChallenge || '',
       }
     }
+    if (res && res.require2FA) {
+      return {
+        require2FA: true,
+        challengeToken: res.data?.challengeToken || '',
+      }
+    }
     profile.value = res.data.user
     save()
     localStorage.setItem('cw_last_active', String(Date.now()))

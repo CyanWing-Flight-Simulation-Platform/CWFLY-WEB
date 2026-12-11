@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # GET / 与 PUT / 的字段集合（与 Node 的 user 对象保持一致）
 _PROFILE_COLS = (
-    "cid, username, rating, permissions, fsdLevel, email, qq, avatar, bgImage, createdAt"
+    "cid, username, rating, permissions, fsdLevel, email, qq, avatar, bgImage, createdAt, "
+    "two_factor_enabled"
 )
 
 # PUT /info 的返回字段（fsdType 在 User 表不存在，Node `user.fsdType ?? 'PILOT'` 恒为 'PILOT'）

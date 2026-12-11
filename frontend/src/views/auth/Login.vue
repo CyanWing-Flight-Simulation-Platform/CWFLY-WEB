@@ -94,6 +94,16 @@
         </div>
       </form>
 
+      <TwoFactorPrompt
+        v-model:open="twoFactorOpen"
+        title="二级验证"
+        description="该账号已开启二级验证，请输入身份验证器 App 中的 6 位动态验证码。"
+        :loading="twoFactorVerifying"
+        :error="twoFactorErr"
+        @submit="confirmTwoFactor"
+        @close="resetTwoFactor"
+      />
+
       <div class="text-center mt-md text-sm text-muted">
         还没有账号？ <router-link to="/register">立即注册</router-link>
       </div>
@@ -110,7 +120,8 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
-import { authApi } from '@/api'
+import { authApi, twoFactorApi } from '@/api'
+import TwoFactorPrompt from '@/components/security/TwoFactorPrompt.vue'
 import { getDeviceFp } from '@/utils/deviceFp'
 import { waitForPowToken } from '@/utils/pow'
 import { useFieldFeedback } from '@/utils/fieldFeedback'
@@ -143,6 +154,11 @@ const passkeyLoading = ref(false)
 const passkeySupported = ref(!isPasskeyUnsupportedBrowser())
 const passkeyErr = ref('')
 
+const twoFactorOpen = ref(false)
+const twoFactorToken = ref('')
+const twoFactorVerifying = ref(false)
+const twoFactorErr = ref('')
+
 /** 脱敏邮箱用于展示，如 ab***@x.com */
 const maskedEmail = computed(() => {
   const e = verifyEmail.value
@@ -174,6 +190,14 @@ async function handleLogin() {
       showVerify.value = true
       verifyErr.value = ''
       sendLoginCode()
+      return
+    }
+    if (res && res.require2FA) {
+      status.value = 'idle'
+      twoFactorToken.value = res.challengeToken || ''
+      twoFactorErr.value = ''
+      twoFactorOpen.value = true
+      if (!twoFactorToken.value) twoFactorErr.value = '登录验证已失效，请重新登录'
       return
     }
     status.value = 'success'
@@ -244,6 +268,30 @@ async function confirmLoginVerify() {
   } finally {
     verifying.value = false
   }
+}
+
+async function confirmTwoFactor(code) {
+  twoFactorErr.value = ''
+  if (!twoFactorToken.value) {
+    twoFactorErr.value = '登录验证已失效，请重新登录'
+    return
+  }
+  twoFactorVerifying.value = true
+  try {
+    const res = await twoFactorApi.loginVerify(twoFactorToken.value, code)
+    userStore.applyLogin(res.data)
+    twoFactorOpen.value = false
+    postLoginPath()
+  } catch (e) {
+    twoFactorErr.value = e?.response?.data?.message || e.message || '动态验证码错误'
+  } finally {
+    twoFactorVerifying.value = false
+  }
+}
+
+function resetTwoFactor() {
+  twoFactorToken.value = ''
+  twoFactorErr.value = ''
 }
 
 /**
