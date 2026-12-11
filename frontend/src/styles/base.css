@@ -29,8 +29,8 @@ select,
 html, body {
   height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
-  font-size: 14px;
-  line-height: 1.47059;
+  font-size: 16px;
+  line-height: 1.5;
   color: var(--c-text);
   /* 背景由 App.vue 的时段渐变层(.bg-time) / 自定义背景层(.custom-bg-layer)负责, 支持 3s 渐变显示 */
   background: transparent;
@@ -47,7 +47,7 @@ html, body {
 
 a { color: var(--c-primary); text-decoration: none; }
 a:hover { text-decoration: underline; }
-.btn-xs { font-size:11px;padding:3px 8px;border-radius:5px; }
+.btn-xs { font-size:14px;padding:5px 10px;border-radius:6px; }
 
 /* ---------- 通用卡片（Apple 玻璃效果） ---------- */
 .card {
@@ -77,9 +77,10 @@ html[data-theme='dark'] .card--hover:hover {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-height: 44px;
   padding: 10px 24px;
   border-radius: 980px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   border: 1px solid transparent;
   cursor: pointer;
@@ -108,17 +109,17 @@ html[data-theme='dark'] .card--hover:hover {
   color: var(--c-primary);
   background: rgba(0, 113, 227, 0.1);
 }
-.btn-sm { padding: 6px 16px; font-size: 13px; }
+.btn-sm { min-height: 38px; padding: 6px 16px; font-size: 14px; }
 .btn-block { width: 100%; }
 
 /* ---------- 输入框（Apple 风格） ---------- */
 .input {
   width: 100%;
-  padding: 11px 14px;
+  padding: 12px 14px;
   border: 1px solid var(--glass-border-strong);
   border-radius: 12px;
   font-family: inherit;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--c-text);
   background: var(--glass-bg);
   backdrop-filter: blur(12px) saturate(var(--glass-saturate));
@@ -340,8 +341,8 @@ html[data-theme='dark'] .badge-info    { background: rgba(100,210,255,.16); colo
 .text-right { text-align: right; }
 .text-secondary { color: var(--c-text-secondary); }
 .text-muted { color: var(--c-text-muted); }
-.text-sm { font-size: 13px; }
-.text-xs { font-size: 12px; }
+.text-sm { font-size: 14px; }
+.text-xs { font-size: 14px; }
 .font-bold { font-weight: 600; }
 .mt-sm { margin-top: 8px; }
 .mt-md { margin-top: 16px; }

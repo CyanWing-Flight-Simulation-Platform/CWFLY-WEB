@@ -1,8 +1,9 @@
 <template>
   <div class="auth-page">
+    <router-link to="/" class="auth-back">← 返回首页</router-link>
     <div class="auth-card card p-lg">
       <div class="text-center mb-lg">
-        <router-link to="/portal" class="auth-logo">CWFLY</router-link>
+        <router-link to="/" class="auth-logo">CWFLY</router-link>
         <p class="text-muted mt-sm">注册新账号</p>
       </div>
 
@@ -290,6 +291,7 @@ async function handleRegister() {
 
 <style scoped>
 .auth-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -301,6 +303,14 @@ async function handleRegister() {
   width: 100%;
   max-width: 420px;
 }
+.auth-back {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  color: var(--c-text-secondary);
+  font-size: 14px;
+}
+.auth-back:hover { color: var(--c-primary); text-decoration: none; }
 .auth-logo {
   font-size: 22px;
   font-weight: 800;

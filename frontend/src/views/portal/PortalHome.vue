@@ -4,12 +4,15 @@
     <section ref="heroEl" class="hero">
       <div class="hero__content">
         <h1 class="hero__title">CWFLY·青翼模拟飞行连飞平台</h1>
+        <p class="hero__subtitle">连接 MSFS 与 X-Plane 的中文连飞平台，提供 FSD 网络、语音通信、航情资料与飞行计划。</p>
         <div class="hero__actions">
           <template v-if="userStore.isLoggedIn">
             <router-link to="/dashboard" class="btn-primary">进入飞控</router-link>
+            <a href="/update/CW-link-Setup-1.0.0.exe" class="btn-outline" download>下载 CW-link</a>
           </template>
           <template v-else>
-            <router-link to="/register" class="btn-primary">立即注册</router-link>
+            <a href="/update/CW-link-Setup-1.0.0.exe" class="btn-primary" download>下载 CW-link</a>
+            <router-link to="/register" class="btn-outline">立即注册</router-link>
             <router-link to="/login" class="btn-outline">已有账号？登录</router-link>
           </template>
           <a target="_blank" rel="noopener" :href="qqGroupUrl" class="btn-qq">加入 QQ 群</a>
@@ -48,7 +51,7 @@
             <div class="status-value">{{ item.value }}</div>
             <div class="status-label">
               {{ item.label }}
-              <span v-if="item.value === 0" class="status-standby"><i></i>[SYSTEM STANDBY]</span>
+              <span v-if="item.value === 0" class="status-standby">待命</span>
             </div>
           </div>
         </div>
@@ -507,8 +510,8 @@ onUnmounted(() => {
   --surface-shadow: 0 8px 32px rgba(0, 0, 0, .06);
   --surface-inset: inset 0 1px 1px rgba(255, 255, 255, .55);
   --row-bg: rgba(15, 23, 42, .025);
-  --event-bg: rgba(255, 255, 255, .65);
-  --event-bg-hover: rgba(255, 255, 255, .78);
+  --event-bg: rgba(255, 255, 255, .92);
+  --event-bg-hover: rgba(255, 255, 255, .97);
   --event-border: rgba(255, 255, 255, .50);
   --event-title: #111827;
   --event-meta: #4B5563;
@@ -533,8 +536,8 @@ html[data-theme='dark'] .portal-home {
   --surface-shadow: 0 16px 38px rgba(0, 0, 0, .18);
   --surface-inset: inset 0 1px 2px rgba(255, 255, 255, .05);
   --row-bg: rgba(255, 255, 255, .035);
-  --event-bg: rgba(15, 20, 28, .58);
-  --event-bg-hover: rgba(20, 26, 35, .68);
+  --event-bg: rgba(15, 20, 28, .82);
+  --event-bg-hover: rgba(20, 26, 35, .9);
   --event-border: rgba(255, 255, 255, .14);
   --event-title: #ffffff;
   --event-meta: #ffffff;
@@ -552,11 +555,11 @@ html[data-theme='dark'] .portal-home {
 .hero {
   position: relative;
   /* 首屏保持沉浸感：高度随视口伸缩（52vh），底边渐变终点由 JS 按实际高度计算 */
-  min-height: clamp(340px, 52vh, 640px);
+  min-height: clamp(320px, 40vh, 520px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 78px 24px 56px;
+  padding: 56px 24px 36px;
   text-align: center;
   overflow: hidden;
 }
@@ -574,21 +577,25 @@ html[data-theme='dark'] .portal-home {
   font-weight: 600;
   letter-spacing: -.025em;
   line-height: 1.12;
-  white-space: nowrap;
+  white-space: normal;
+  text-wrap: balance;
   text-shadow: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-synthesis: none;
 }
 .hero__content p {
-  max-width: 540px;
-  margin: 0 auto 32px;
+  max-width: 680px;
+  margin: 0 auto 28px;
   color: #4B5563;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 400;
   letter-spacing: .01em;
-  line-height: 1.8;
+  line-height: 1.75;
   text-shadow: none;
+}
+.hero__subtitle {
+  color: var(--c-text-secondary);
 }
 .hero__actions {
   display: flex;
@@ -600,10 +607,10 @@ html[data-theme='dark'] .portal-home {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 23px;
+  min-height: 48px;
+  padding: 0 24px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   text-decoration: none;
   transition: transform .22s ease, box-shadow .25s ease, background-color .25s ease;
@@ -671,14 +678,14 @@ html[data-theme='dark'] .hero__content p { color: rgba(255, 255, 255, .82); }
   margin-bottom: 12px;
   color: var(--event-meta);
   font-family: var(--ui-font);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .04em;
 }
 .status-bar__hint {
   margin-left: auto;
   color: var(--event-meta);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .08em;
 }
@@ -697,8 +704,19 @@ html[data-theme='dark'] .hero__content p { color: rgba(255, 255, 255, .82); }
   padding: 2px 16px;
   text-align: center;
 }
-.status-icon,
-.status-standby { display: none; }
+.status-icon { display: none; }
+.status-standby {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--event-meta);
+  background: rgba(128, 128, 128, .14);
+  font-size: 12px;
+  font-weight: 500;
+  vertical-align: 1px;
+}
 .status-value {
   color: var(--event-title);
   font-family: var(--ui-font);
@@ -712,7 +730,7 @@ html[data-theme='dark'] .hero__content p { color: rgba(255, 255, 255, .82); }
   margin-top: 7px;
   color: var(--event-meta);
   font-family: var(--ui-font);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 450;
   letter-spacing: .02em;
 }
@@ -1363,7 +1381,12 @@ html[data-theme='light'] .portal-home .route-diagram__line svg {
   .hero__content h1 { font-size: clamp(18px, 6.2vw, 26px); }
   .status-section { max-width: 100%; padding: 0 16px; }
   .status-bar { padding: 18px 16px; }
-  .status-grid { flex-direction: column; }
+  .status-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 0;
+  }
+  .status-item { padding: 6px 8px; }
   .status-item { flex: 1 1 100%; padding: 10px 0; }
   .status-value { font-size: 32px; }
   .section { padding: 42px 16px; }

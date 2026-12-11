@@ -28,6 +28,7 @@
               <router-link to="/charts">航情查询</router-link>
               <router-link to="/weather">气象报文</router-link>
               <router-link to="/flight-plan">飞行计划</router-link>
+              <router-link to="/download">下载客户端</router-link>
             </div>
             <div class="footer-column">
               <h4>社区服务</h4>

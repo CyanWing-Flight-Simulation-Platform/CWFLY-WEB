@@ -1,8 +1,9 @@
 <template>
   <div class="auth-page">
+    <router-link to="/" class="auth-back">← 返回首页</router-link>
     <div class="auth-card card p-lg">
       <div class="text-center mb-lg">
-        <router-link to="/portal" class="auth-logo">CWFLY</router-link>
+        <router-link to="/" class="auth-logo">CWFLY</router-link>
         <p class="text-muted mt-sm">登录您的账号</p>
       </div>
 
@@ -17,7 +18,9 @@
             inputmode="numeric" maxlength="4" placeholder="4 位数字 CID"
             autocomplete="username webauthn" aria-required="true"
             :aria-invalid="!!fb.errors.cid" @input="fb.input('cid')"
+            aria-describedby="login-cid-hint"
           />
+          <p id="login-cid-hint" class="field-hint">CID 是注册时分配的唯一 4 位编号</p>
         </FormField>
 
         <FormField
@@ -25,11 +28,27 @@
           :error="fb.errors.password" :shake="fb.shaking.password"
           @animationend="fb.shaking.password = false"
         >
-          <input
-            id="login-pwd" v-model="form.password" class="input"
-            type="password" placeholder="输入密码" autocomplete="current-password"
-            aria-required="true" :aria-invalid="!!fb.errors.password" @input="fb.input('password')"
-          />
+          <div class="pwd-wrap">
+            <input
+              id="login-pwd" v-model="form.password" class="input"
+              :type="showPwd ? 'text' : 'password'" placeholder="输入密码" autocomplete="current-password"
+              aria-required="true" :aria-invalid="!!fb.errors.password" @input="fb.input('password')"
+            />
+            <button
+              type="button" class="pwd-toggle"
+              :aria-label="showPwd ? '隐藏密码' : '显示密码'"
+              :title="showPwd ? '隐藏密码' : '显示密码'"
+              @click="showPwd = !showPwd"
+            >
+              <svg v-if="showPwd" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5 20 2 12 2 12a20.8 20.8 0 0 1 5.06-5.94M9.9 4.24A10.6 10.6 0 0 1 12 4c7 0 10 8 10 8a21.8 21.8 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22" />
+              </svg>
+              <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </div>
         </FormField>
 
         <div class="forgot-row">
@@ -103,6 +122,7 @@ const router = useRouter()
 const userStore = useUserStore()
 const postLoginPath = () => applyPostLoginPath(router, route.query.redirect)
 const form = ref({ cid: '', password: '' })
+const showPwd = ref(false)
 const err = ref('')
 const status = ref('idle')
 const fb = useFieldFeedback(['cid', 'password'])
@@ -284,6 +304,7 @@ onUnmounted(() => {
 
 <style scoped>
 .auth-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -295,6 +316,14 @@ onUnmounted(() => {
   width: 100%;
   max-width: 400px;
 }
+.auth-back {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  color: var(--c-text-secondary);
+  font-size: 14px;
+}
+.auth-back:hover { color: var(--c-primary); text-decoration: none; }
 .auth-logo {
   font-size: 22px;
   font-weight: 800;
@@ -302,6 +331,11 @@ onUnmounted(() => {
   text-decoration: none;
 }
 .auth-logo:hover { text-decoration: none; }
+.field-hint { margin: 7px 0 0; color: var(--c-text-muted); font-size: 14px; line-height: 1.5; }
+.pwd-wrap { position: relative; }
+.pwd-wrap .input { padding-right: 46px; }
+.pwd-toggle { position: absolute; top: 50%; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; transform: translateY(-50%); border: 0; border-radius: 8px; background: transparent; color: var(--c-text-muted); cursor: pointer; }
+.pwd-toggle:hover { color: var(--c-primary); background: var(--c-primary-light); }
 .forgot-row { display: flex; justify-content: flex-end; margin: -6px 0 14px; }
 .forgot-link { font-size: 13px; color: var(--c-primary); }
 .forgot-link:hover { text-decoration: underline; }

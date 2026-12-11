@@ -68,6 +68,15 @@
           </Transition>
         </div>
 
+        <router-link to="/download" class="portal-nav__download" @click="closeMenu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 21h14" />
+          </svg>
+          <span>下载客户端</span>
+        </router-link>
+
         <div class="portal-nav__spacer"></div>
 
         <div class="portal-nav__auth">
@@ -239,14 +248,15 @@ html[data-theme='dark'] .portal-nav {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border: none;
   border-radius: 8px;
   background: transparent;
   color: var(--c-text);
   cursor: pointer;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
   letter-spacing: .01em;
   white-space: nowrap;
@@ -263,6 +273,27 @@ html[data-theme='dark'] .portal-nav__link--active {
 }
 .portal-nav__link--active { color: var(--c-primary); }
 
+.portal-nav__download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  margin-left: 4px;
+  border: 1px solid var(--c-primary);
+  border-radius: 999px;
+  color: var(--c-primary);
+  background: var(--c-primary-light);
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.portal-nav__download:hover {
+  color: #fff;
+  background: var(--c-primary);
+  text-decoration: none;
+}
 .portal-nav__auth {
   display: flex;
   align-items: center;
@@ -270,19 +301,25 @@ html[data-theme='dark'] .portal-nav__link--active {
   margin-right: 8px;
 }
 .portal-nav__login {
-  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
   color: var(--c-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   text-decoration: none;
 }
 .portal-nav__login:hover { color: var(--c-primary); text-decoration: none; }
 .portal-nav__register {
-  padding: 5px 11px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
   background: var(--c-primary);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   transition: opacity .2s, transform .2s;
@@ -306,13 +343,15 @@ html[data-theme='dark'] .portal-nav__link--active {
   -webkit-backdrop-filter: none;
 }
 .theme-btn {
-  padding: 4px 7px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--c-text-secondary);
   cursor: pointer;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   transition: background .15s, color .15s;
@@ -328,7 +367,7 @@ html[data-theme='dark'] .theme-btn.active {
 
 /* 下拉 */
 .dropdown { position: relative; }
-.dropdown__trigger { font-size: 13px; }
+.dropdown__trigger { font-size: 14px; }
 .dropdown__arrow { transition: transform .2s; }
 .dropdown__arrow--up { transform: rotate(180deg); }
 .dropdown__menu {
@@ -346,7 +385,7 @@ html[data-theme='dark'] .theme-btn.active {
 .dropdown__heading {
   padding: 6px 10px 7px;
   color: var(--c-text-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: .1em;
   text-transform: uppercase;
@@ -361,8 +400,8 @@ html[data-theme='dark'] .theme-btn.active {
   text-decoration: none;
   transition: background var(--transition);
 }
-.dropdown__item span { font-size: 13px; font-weight: 600; }
-.dropdown__item small { color: var(--c-text-muted); font-size: 11px; font-weight: 400; }
+.dropdown__item span { font-size: 15px; font-weight: 600; }
+.dropdown__item small { color: var(--c-text-muted); font-size: 14px; font-weight: 400; }
 .dropdown__item:hover { background: var(--c-bg); text-decoration: none; }
 .drop-enter-active, .drop-leave-active { transition: opacity .16s ease, transform .16s ease; }
 .drop-enter-from, .drop-leave-to { opacity: 0; transform: translateY(-5px); }
@@ -388,9 +427,10 @@ html[data-theme='dark'] .theme-btn.active {
 }
 
 @media (max-width: 920px) {
-  .portal-nav__inner { gap: 16px; }
-  .portal-nav__link { padding: 6px 8px; font-size: 12px; }
+  .portal-nav__inner { gap: 12px; }
+  .portal-nav__link { padding: 0 9px; font-size: 14px; }
   .portal-nav__login { display: none; }
+  .portal-nav__download { padding: 0 10px; }
 }
 
 @media (max-width: 768px) {
@@ -408,12 +448,18 @@ html[data-theme='dark'] .theme-btn.active {
     overflow-y: auto;
     padding: 12px 16px 18px;
     border-bottom: 1px solid var(--panel-border);
-    background: var(--c-white);
+    background: rgba(255, 255, 255, .98);
+    backdrop-filter: blur(20px) saturate(120%);
+    -webkit-backdrop-filter: blur(20px) saturate(120%);
     box-shadow: var(--shadow-md);
   }
   .portal-nav__right--open { display: flex; }
+  html[data-theme='dark'] .portal-nav__right {
+    background: rgba(13, 17, 23, .98);
+  }
   .portal-nav__item { width: 100%; }
-  .portal-nav__link { width: 100%; justify-content: space-between; padding: 10px 12px; }
+  .portal-nav__link { width: 100%; min-height: 44px; justify-content: space-between; padding: 0 12px; }
+  .portal-nav__download { width: 100%; min-height: 44px; margin: 4px 0 0; }
   .dropdown__menu {
     position: static;
     min-width: 0;
@@ -428,8 +474,8 @@ html[data-theme='dark'] .theme-btn.active {
   .portal-nav__spacer { display: none; }
   .portal-nav__auth { width: 100%; margin: 8px 0 4px; }
   .portal-nav__auth a { flex: 1; text-align: center; }
-  .portal-nav__login { display: block; padding: 9px 10px; }
-  .portal-nav__register { padding: 9px 10px; }
+  .portal-nav__login { display: inline-flex; justify-content: center; min-height: 44px; padding: 0 10px; }
+  .portal-nav__register { justify-content: center; min-height: 44px; padding: 0 10px; }
   .theme-toggle { align-self: flex-start; margin-top: 4px; }
 }
 </style>

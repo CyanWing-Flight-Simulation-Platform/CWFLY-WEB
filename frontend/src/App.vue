@@ -464,9 +464,12 @@ onMounted(() => {
     img.decoding = 'async'
     img.src = src
   })
-  rotBgTimer = setInterval(() => {
-    rotBgIndex.value = (rotBgIndex.value + 1) % ROT_BG_IMAGES.length
-  }, ROT_BG_INTERVAL)
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (!reduceMotion) {
+    rotBgTimer = setInterval(() => {
+      rotBgIndex.value = (rotBgIndex.value + 1) % ROT_BG_IMAGES.length
+    }, ROT_BG_INTERVAL)
+  }
   checkCustomBg()
   bgTimer = setInterval(updateTimeBg, 10000)          // 每 10 秒刷新渐变进度
   customCheckTimer = setInterval(checkCustomBg, 2000)  // 每 2 秒检测自定义背景
