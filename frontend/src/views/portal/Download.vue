@@ -10,7 +10,7 @@
         </p>
         <div class="download-actions">
           <a class="btn btn-primary download-main" :href="installerUrl" download>
-            下载安装包 · 8.27 MB
+            下载安装包 · 8.29 MB
           </a>
           <router-link to="/register" class="btn btn-outline">先注册账号</router-link>
         </div>
@@ -39,11 +39,11 @@
             </div>
             <div>
               <dt>体积</dt>
-              <dd>8.27 MB（8,671,428 字节）</dd>
+              <dd>8.29 MB（8,691,908 字节）</dd>
             </div>
             <div>
               <dt>文件名</dt>
-              <dd><code>CW-link-Setup-1.0.2.exe</code></dd>
+              <dd><code>CW-link-Setup-1.0.3.exe</code></dd>
             </div>
             <div>
               <dt>系统</dt>
@@ -67,7 +67,7 @@
           <p class="download-note">
             在 Windows 命令提示符中运行：
           </p>
-          <pre class="sha-command">certutil -hashfile CW-link-Setup-1.0.2.exe SHA256</pre>
+          <pre class="sha-command">certutil -hashfile CW-link-Setup-1.0.3.exe SHA256</pre>
         </article>
       </div>
 
@@ -98,17 +98,17 @@
 <script setup>
 import { ref } from 'vue'
 
-const version = '1.0.2'
-const installerUrl = '/update/CW-link-Setup-1.0.2.exe'
-const sha256 = '0d6dff5d24eb3c3be45bc5de5f12bea4db9c1f1d6582d4336aaf64c80404fec5'
+const version = '1.0.3'
+const installerUrl = '/update/CW-link-Setup-1.0.3.exe'
+const sha256 = '31b060e42c115184a4c4aa9973a798bd8693ddb26b03e419d54114d4acd062ba'
 const copied = ref(false)
 
 const changelog = [
-  '修复 X-Plane 插件无法自动加载、勾选加载后闪退或严重卡顿的问题。',
-  'CSL 扫描移至独立线程，模型按时间片异步加载，不再阻塞 X-Plane 主线程。',
-  '修复重复启用/禁用插件导致的线程崩溃与退出卡死。',
-  '新增全局毛玻璃 Toast 错误提示，替换阻塞式错误弹窗。',
-  '更新清单加入签名与 SHA-256 校验，保证升级包完整可信。',
+  '主窗口全量异常兜底，WM_PAINT 使用 RAII，异常不再击穿 Windows 消息循环。',
+  '语音模块改为单线程状态机，修复快速连接/停止导致的崩溃和状态竞争。',
+  'API、FSD、模拟器、交通、语音后台线程统一异常边界，异常只提示不闪退。',
+  '修复官网下载页尾斜杠路由与发版后旧 chunk 导致的白屏问题。',
+  'X-Plane 插件继续使用异步 CSL 扫描与生命周期保护。',
 ]
 
 async function copySha() {

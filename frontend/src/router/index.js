@@ -144,6 +144,8 @@ router.beforeEach(async (to, from, next) => {
   const publicPages = ['/', '/about', '/meetings', '/controller-public', '/cookie-policy', '/privacy-policy', '/user-agreement', '/security', '/download', '/login', '/register', '/oauth/authorize', '/banned', '/internet-banned']
 
   const loggedIn = localStorage.getItem('cw_auth') === '1'
+  // 兼容 /download/ 这类尾斜杠访问；否则会误走受保护分支跳登录页。
+  const currentPath = to.path.replace(/\/+$/, '') || '/'
 
   // 不存在的页面：已登录 → 返回仪表盘；未登录 → 跳转登录页
   if (!to.matched.length) {
@@ -152,11 +154,11 @@ router.beforeEach(async (to, from, next) => {
   }
 
   // 公开页面直接放行（但登录页也记录一下活跃时间，方便回登录后判定）
-  if (publicPages.includes(to.path)) {
+  if (publicPages.includes(currentPath)) {
     if (loggedIn) {
       touchLastActive()
       // 已登录再访问登录/注册页：直接回到目标页，避免「明明登录了还要再登一次」
-      if (to.path === '/login' || to.path === '/register') {
+      if (currentPath === '/login' || currentPath === '/register') {
         const target = safeRedirectPath(to.query && to.query.redirect) || '/dashboard'
         // cw_auth 只是前端标记；HttpOnly cookie 可能已过期。
         // 否则 OAuth 会在 /api/oauth/authorize -> /login 之间无限循环。
@@ -234,6 +236,22 @@ router.afterEach((to) => {
     return
   }
   document.title = to.meta?.title ? `${to.meta.title} - CWFLY` : 'CWFLY'
+})
+
+// 发版后旧页面可能仍引用已删除的 chunk，表现为点击 /download 白屏。
+// 仅对动态 import 失败做一次带冷却的硬刷新，避免死循环。
+router.onError((error, to) => {
+  const msg = String(error?.message || error || '')
+  if (!/dynamically imported module|Importing a module script failed|Loading chunk/i.test(msg)) return
+  try {
+    const key = 'cw_chunk_reload_at'
+    const last = Number(sessionStorage.getItem(key) || 0)
+    if (Date.now() - last < 15000) return
+    sessionStorage.setItem(key, String(Date.now()))
+    window.location.assign(to?.fullPath || '/download')
+  } catch {
+    window.location.reload()
+  }
 })
 
 export default router
