@@ -22,6 +22,15 @@
 
 /** sessionStorage 键：本次会话内 Mapbox 已判定不可用 */
 export const MAPBOX_INVALID_KEY = 'cw_mapbox_invalid_v3'
+// 旧版本曾在空 token/testMode 下写入失效标记，导致修复后仍被强制切到 2D。
+// 模块加载时清掉所有历史 key（保留当前 key 供本次会话真实失败时使用）。
+try {
+  const store = globalThis.sessionStorage
+  for (const key of ['cw_mapbox_invalid', 'cw_mapbox_invalid_v2', 'cw_mapbox_invalid_v3']) {
+    store?.removeItem?.(key)
+  }
+} catch { /* privacy mode */ }
+
 
 /** Mapbox 不可用时的降级目标图层（高德 2D，不依赖 Mapbox 令牌） */
 export const MAPBOX_FALLBACK_LAYER = 'gaode'

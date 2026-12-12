@@ -359,6 +359,8 @@ export function useOnlineMapInteraction(cfg) {
     // 服务端代理已完成鉴权；GL 仍要求非空 token 才会启动正常渲染。
     // 空 token + testMode 会让画布保持空白，这里放一个不会出网的占位 token。
     mapboxgl.accessToken = 'pk.placeholder'
+    // 关闭 Mapbox 官方 telemetry/session 出网请求；样式/瓦片/字体全部走本站代理。
+    try { if (mapboxgl.config) mapboxgl.config.API_URL = '' } catch { /* ignore */ }
     let styleJson
     try {
       styleJson = await fetchMapboxStyle(mapbox3DStyle())
