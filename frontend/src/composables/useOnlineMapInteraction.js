@@ -461,38 +461,54 @@ export function useOnlineMapInteraction(cfg) {
     // （相机/缩放/旋转保持，无需刷新浏览器）
     if (target3D && mapboxMap && !map) {
       const thisMap = mapboxMap
-      thisMap.setStyle(mapbox3DStyle())
-      thisMap.once('style.load', () => {
+      // 3D↔3D 换样式必须先把服务端代理的 style JSON 取回来；
+      // 直接把 "mapbox/satellite-streets-v12" 传给 setStyle 会被 GL 当成无效 URL，
+      // 结果是画布变空（只剩 Mapbox logo）。这是 3D 卫星空白的原因。
+      ;(async () => {
+        let styleJson
+        try {
+          styleJson = await fetchMapboxStyle(mapbox3DStyle())
+        } catch (e) {
+          if (engineToken !== myToken || mapboxMap !== thisMap) return
+          fallbackTo2D({
+            message: isMapboxQuotaError(e) ? MAPBOX_QUOTA_MESSAGE : MAPBOX_LOAD_FAILED_MESSAGE,
+          })
+          return
+        }
         if (engineToken !== myToken || mapboxMap !== thisMap) return
-        // 中文标注
-        try { if (typeof thisMap.setLanguage === 'function') thisMap.setLanguage('zh-Hans') } catch {}
-        // 大气/主题
-        applyMapboxFog(isDarkTheme(), false)
-        // 重挂地形
-        try {
-          if (!thisMap.getSource('mapbox-dem')) {
-            thisMap.addSource('mapbox-dem', {
-              type: 'raster-dem', url: 'mapbox://mapbox.terrain-rgb-v2', tileSize: 512, maxzoom: 14,
-            })
-          }
-          thisMap.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 })
-        } catch { /* 地形失败不影响 */ }
-        // setStyle 会清空所有自定义 source/layer，全部重挂
-        mapboxMarkers = []
-        mapboxSources = []
-        ground.resetAirportLayers()
-        if (mapSettings.weatherRadar) setRadar(true)
-        renderMapboxPilots()
-        renderMapboxBoundaries()
-        ground.updateAirportLayers()
-        // 重挂 3D 飞机模型层
-        destroyAircraft3D()
-        try {
-          if (!thisMap.getLayer('aircraft-3d-layer')) thisMap.addLayer(createAircraft3DLayer(thisMap))
-          updateAircraft3D(pilots.value)
-        } catch (e) { console.warn('[Aircraft3D] 样式切换重挂失败:', e?.message) }
-        applyDevCursor()
-      })
+        thisMap.setStyle(styleJson)
+        thisMap.once('style.load', () => {
+          if (engineToken !== myToken || mapboxMap !== thisMap) return
+          // 中文标注
+          try { if (typeof thisMap.setLanguage === 'function') thisMap.setLanguage('zh-Hans') } catch {}
+          // 大气/主题
+          applyMapboxFog(isDarkTheme(), false)
+          // 重挂地形（同样必须走服务端代理，不能把 mapbox:// 直接交给 GL）
+          try {
+            if (!thisMap.getSource('mapbox-dem')) {
+              thisMap.addSource('mapbox-dem', {
+                type: 'raster-dem', url: mapboxProxyUrl('v4/mapbox.terrain-rgb.json'), tileSize: 512, maxzoom: 14,
+              })
+            }
+            thisMap.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 })
+          } catch { /* 地形失败不影响 */ }
+          // setStyle 会清空所有自定义 source/layer，全部重挂
+          mapboxMarkers = []
+          mapboxSources = []
+          ground.resetAirportLayers()
+          if (mapSettings.weatherRadar) setRadar(true)
+          renderMapboxPilots()
+          renderMapboxBoundaries()
+          ground.updateAirportLayers()
+          // 重挂 3D 飞机模型层
+          destroyAircraft3D()
+          try {
+            if (!thisMap.getLayer('aircraft-3d-layer')) thisMap.addLayer(createAircraft3DLayer(thisMap))
+            updateAircraft3D(pilots.value)
+          } catch (e) { console.warn('[Aircraft3D] 样式切换重挂失败:', e?.message) }
+          applyDevCursor()
+        })
+      })()
       return
     }
     if (target3D) {
