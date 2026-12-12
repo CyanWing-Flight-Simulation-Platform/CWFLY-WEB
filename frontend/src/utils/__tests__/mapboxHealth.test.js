@@ -266,6 +266,6 @@ describe('图层依赖与降级决策', () => {
       expect(m.length).toBeGreaterThan(0)
     })
     expect(new Set(messages).size).toBe(3)
-    expect(MAPBOX_INVALID_KEY).toBe('cw_mapbox_invalid')
+    expect(MAPBOX_INVALID_KEY).toBe('cw_mapbox_invalid_v3')
   })
 })

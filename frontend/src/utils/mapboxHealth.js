@@ -21,7 +21,7 @@
  */
 
 /** sessionStorage 键：本次会话内 Mapbox 已判定不可用 */
-export const MAPBOX_INVALID_KEY = 'cw_mapbox_invalid'
+export const MAPBOX_INVALID_KEY = 'cw_mapbox_invalid_v3'
 
 /** Mapbox 不可用时的降级目标图层（高德 2D，不依赖 Mapbox 令牌） */
 export const MAPBOX_FALLBACK_LAYER = 'gaode'

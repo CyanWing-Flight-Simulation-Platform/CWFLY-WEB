@@ -45,14 +45,12 @@ import { useMapSettingsStore } from '@/store/mapSettings'
 import { createAircraft3DLayer, updateAircraft3D, destroyAircraft3D } from '@/utils/aircraft3d'
 import {
   MAPBOX_FALLBACK_LAYER,
-  MAPBOX_INVALID_MESSAGE,
   MAPBOX_LOAD_FAILED_MESSAGE,
   MAPBOX_QUOTA_MESSAGE,
   MAPBOX_UNAVAILABLE_MESSAGE,
   isMapboxDependentLayer,
   isMapboxMarkedInvalid,
   isMapboxQuotaError,
-  isMapboxTokenError,
   markMapboxInvalid,
   resolveMapboxFallback,
 } from '@/utils/mapboxHealth'
@@ -358,7 +356,9 @@ export function useOnlineMapInteraction(cfg) {
       return
     }
     // 不再设置 accessToken：样式/瓦片/地形全部由服务端 /api/mapbox 代理提供
-    mapboxgl.accessToken = ''
+    // 服务端代理已完成鉴权；GL 仍要求非空 token 才会启动正常渲染。
+    // 空 token + testMode 会让画布保持空白，这里放一个不会出网的占位 token。
+    mapboxgl.accessToken = 'pk.placeholder'
     let styleJson
     try {
       styleJson = await fetchMapboxStyle(mapbox3DStyle())
@@ -381,8 +381,6 @@ export function useOnlineMapInteraction(cfg) {
       style: styleJson,
       center: MAP_CENTER,
       zoom: 1.5,
-      projection: 'globe',   // 3D 地球
-      testMode: true,        // token 在服务端代理，关闭 GL 内置的 access token 校验/报错
       minZoom: 0,
       // 不限制最大缩放
       attributionControl: false,
@@ -398,23 +396,11 @@ export function useOnlineMapInteraction(cfg) {
     thisMap.on('load', () => {
       // 若地图在加载期间已被切换/移除（令牌过期），放弃本次 load 初始化
       if (tokenAtCreate !== engineToken || mapboxMap !== thisMap || !is3D(activeLayer.value)) return
-      // 地图标注语言：简体中文（国内地名显示中文而非拼音/英文）
-      // 仅 standard 样式支持语言切换；卫星样式无文字标注，调用无害
-      try {
-        if (typeof mapboxMap.setLanguage === 'function') {
-          mapboxMap.setLanguage('zh-Hans')
-        }
-      } catch { /* 语言切换失败不影响地图 */ }
       // 开启大气层效果（3D 地球氛围）；深色模式时屏蔽球体发出的白色光
-      applyMapboxFog(isDarkTheme(), false)  // 初始加载直接应用目标态
       // 地形源在部分 Windows/Edge GPU 组合下会导致 globe 渲染后整块变空；
       // 默认不自动开启，保留 3D 地球/建筑样式即可，稳定性优先。
 
       // 自动旋转：缓慢自转展示地球（机场编辑模式时停止，避免标签/端点拖不动）
-      mapboxMap.on('load', () => { if (!editor.isAptEditActive()) mapboxStartSpin() })
-      mapboxStartSpin()
-      mapboxMap.on('movestart', mapboxStopSpin)
-      mapboxMap.on('moveend', () => { if (!editor.isAptEditActive()) mapboxStartSpin() })
 
       // 渲染飞行器 + 边界
       if (mapSettings.weatherRadar) setRadar(true)
@@ -472,10 +458,7 @@ export function useOnlineMapInteraction(cfg) {
         thisMap.setStyle(styleJson)
         thisMap.once('style.load', () => {
           if (engineToken !== myToken || mapboxMap !== thisMap) return
-          // 中文标注
-          try { if (typeof thisMap.setLanguage === 'function') thisMap.setLanguage('zh-Hans') } catch {}
           // 大气/主题
-          applyMapboxFog(isDarkTheme(), false)
           // setStyle 会清空所有自定义 source/layer，全部重挂
           mapboxMarkers = []
           mapboxSources = []
@@ -627,17 +610,17 @@ export function useOnlineMapInteraction(cfg) {
     }
   }
 
-  /** Mapbox 运行期错误：仅令牌/鉴权类（style 401、invalid access token 等）触发一次自动回退 */
+  /**
+   * Mapbox 运行期错误：只处理额度耗尽。
+   * 3D 资源全部走服务端代理，GL 的 accessToken 只是占位值；Mapbox 的
+   * telemetry/session 请求会返回 401，但这不代表地图不可用。若在这里按
+   * 401 回退 2D，会导致地图正常渲染后被误判为“令牌失效”并切走。
+   */
   function handleMapboxError(event) {
     if (mapboxFallbackDone) return
-    if (isMapboxQuotaError(event?.error ?? event)) {
-      mapboxFallbackDone = true
-      fallbackTo2D({ message: MAPBOX_QUOTA_MESSAGE })
-      return
-    }
-    if (!isMapboxTokenError(event?.error ?? event)) return
+    if (!isMapboxQuotaError(event?.error ?? event)) return
     mapboxFallbackDone = true
-    fallbackTo2D({ message: MAPBOX_INVALID_MESSAGE, persist: true })
+    fallbackTo2D({ message: MAPBOX_QUOTA_MESSAGE })
   }
 
   // ===== Mapbox 3D 机组 / 边界渲染 =====
@@ -880,50 +863,6 @@ export function useOnlineMapInteraction(cfg) {
   // ---------------------------------------------------------------------------
   let themeObserver = null
 
-  // Mapbox 3D 地球大气层: 深色模式时把大气/太空/雾全部设为深色, 屏蔽球体发出的白色光
-  // 切换时用 requestAnimationFrame 对颜色做 1s 渐变插值, 与 UI 主题切换动画一致
-  let fogAnimToken = 0
-  let currentFog = { color: [185, 191, 200], high: [170, 180, 194], space: [18, 22, 38], star: 0 }
-  // 自定义 fog(深浅色都用自定义值); blend 控制大气范围, 越小光晕越贴近球体边缘、不蔓延到太空
-  const FOG_LIGHT = { color: [185, 191, 200], high: [170, 180, 194], space: [18, 22, 38], star: 0, blend: 0.1 }
-  const FOG_DARK = { color: [43, 47, 59], high: [32, 37, 49], space: [15, 18, 27], star: 0.2, blend: 0.11 }
-
-  function applyMapboxFog(dark, animate = true) {
-    if (!mapboxMap) return
-    // 深色: 渐变到全黑屏蔽球体白光; 浅色: 渐变到柔和值, 动画结束后 setFog({}) 恢复原版大气
-    const target = dark ? FOG_DARK : FOG_LIGHT
-    const token = ++fogAnimToken
-    const from = { ...currentFog }
-    const duration = animate ? 1000 : 0
-    const start = performance.now()
-    const step = (now) => {
-      if (token !== fogAnimToken) return  // 新的切换打断旧的动画
-      const t = duration ? Math.min(1, (now - start) / duration) : 1
-      const ease = t === 1 ? 1 : (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
-      const mix = (a, b) => {
-        const r = [0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * ease))
-        return `rgb(${r[0]}, ${r[1]}, ${r[2]})`
-      }
-      currentFog = {
-        color: [0, 1, 2].map(i => Math.round(from.color[i] + (target.color[i] - from.color[i]) * ease)),
-        high: [0, 1, 2].map(i => Math.round(from.high[i] + (target.high[i] - from.high[i]) * ease)),
-        space: [0, 1, 2].map(i => Math.round(from.space[i] + (target.space[i] - from.space[i]) * ease)),
-        star: target.star,
-      }
-      try {
-        mapboxMap.setFog({
-          color: mix(from.color, target.color),
-          'high-color': mix(from.high, target.high),
-          'space-color': mix(from.space, target.space),
-          'horizon-blend': target.blend,   // 缩小大气范围, 避免光晕超出球体过多
-          'star-intensity': currentFog.star,
-        })
-      } catch { /* 低版本兼容 */ }
-      if (t < 1) requestAnimationFrame(step)
-    }
-    requestAnimationFrame(step)
-  }
-
   function applyMapTheme() {
     const dark = isDarkTheme()
     // AMap 深浅底图
@@ -945,8 +884,6 @@ export function useOnlineMapInteraction(cfg) {
     }
     // 机场标注颜色跟随主题（不刷新地图，直接改 paint 属性）
     ground.updateAirportLabelColors(dark)
-    // Mapbox 3D 地球大气层跟随主题(深色屏蔽白光)
-    applyMapboxFog(dark)
   }
 
 
