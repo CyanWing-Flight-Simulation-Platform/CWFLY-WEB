@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -68,13 +69,22 @@ def _avatar_url(value: Any) -> str:
     return text_value
 
 
+def _qq_avatar_fresh(qq: Any) -> str:
+    """QQ 头像在腾讯 CDN 上可能长期缓存；每次读取加版本参数，确保跟随 QQ 头像更新。"""
+    base = _qq_avatar(qq)
+    if not base:
+        return ""
+    return f"{base}&v={int(time.time())}"
+
+
 def _avatar_for_user(user: dict[str, Any]) -> str:
     stored = user.get("avatar") or ""
     if is_allowed_avatar(stored) and stored.startswith("/uploads/avatars/"):
         return _avatar_url(stored)
     if is_allowed_avatar(stored) and stored.startswith("https://"):
-        return stored
-    return _qq_avatar(user.get("qq"))
+        qq = user.get("qq")
+        return _qq_avatar_fresh(qq) if qq else f"{stored}&v={int(time.time())}"
+    return _qq_avatar_fresh(user.get("qq"))
 
 
 def _avatar_ext(filename: str | None) -> str:
