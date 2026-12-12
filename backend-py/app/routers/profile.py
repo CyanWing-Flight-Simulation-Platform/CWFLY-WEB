@@ -452,10 +452,11 @@ async def update_info(
             if qq and not re.fullmatch(r"\d{5,12}", qq):
                 return _fail(400, "QQ 号格式不正确")
             data["qq"] = qq
-            # 已上传的自定义头像优先于 QQ 头像；没有自定义头像时才跟随 QQ 号。
-            existing = await ps.get_avatar(db, current.cid)
-            current_avatar = str((existing or {}).get("avatar") or "")
-            if not current_avatar.startswith("/uploads/avatars/"):
+            # 修改 QQ 时同步新的 QQ 头像；若 QQ 未变化则保留已上传的自定义头像。
+            existing_user = await ps.get_profile(db, current.cid)
+            existing_qq = str((existing_user or {}).get("qq") or "")
+            current_avatar = str((existing_user or {}).get("avatar") or "")
+            if qq != existing_qq or not current_avatar.startswith("/uploads/avatars/"):
                 data["avatar"] = _qq_avatar(qq)
 
         await ps.update_info(db, current.cid, data)
