@@ -173,9 +173,9 @@ export function createAircraft3DLayer(mapboxMap) {
 
         renderer = new THREE.WebGLRenderer({ canvas: gl.canvas, context: gl })
         renderer.autoClear = false
-        // 与 Mapbox 画布像素尺寸一致，避免渲染区域/视口错位
-        renderer.setPixelRatio(window.devicePixelRatio || 1)
-        renderer.setSize(gl.canvas.width, gl.canvas.height, false)
+        // 不要再次 setPixelRatio/setSize：Mapbox 已按 DPR 设置好 canvas 的
+        // drawingBuffer；这里再乘一次 DPR 会改变 WebGL viewport，导致高 DPI
+        // 屏幕上 3D 地图渲染约 1 秒后整块变空。
 
         ready = true
         if (pendingPilots.length) {

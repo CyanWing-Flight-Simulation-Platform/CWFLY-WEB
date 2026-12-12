@@ -90,6 +90,9 @@ export function useOnlineMapInteraction(cfg) {
   let mapboxSpinning = false
   const mapboxSpinFn = () => {
     if (!mapboxMap) return
+    // 先摘掉 move 监听再做一次 easeTo，避免每收到一个 move 事件就递归启动
+    // 新的 easeTo，连续叠加后相机可能被推到异常状态、整张地图停渲染。
+    mapboxStopSpin()
     const center = mapboxMap.getCenter()
     center.lng -= 360 / 240
     mapboxMap.easeTo({ center, duration: 1000, easing: (n) => n })
@@ -404,16 +407,9 @@ export function useOnlineMapInteraction(cfg) {
       } catch { /* 语言切换失败不影响地图 */ }
       // 开启大气层效果（3D 地球氛围）；深色模式时屏蔽球体发出的白色光
       applyMapboxFog(isDarkTheme(), false)  // 初始加载直接应用目标态
-      // 启用最新 3D 地形（terrain-rgb-v2 高程数据，globe 投影下也有地形起伏）
-      try {
-        mapboxMap.addSource('mapbox-dem', {
-          type: 'raster-dem',
-          url: mapboxProxyUrl('v4/mapbox.terrain-rgb.json'),
-          tileSize: 512,
-          maxzoom: 14,
-        })
-        mapboxMap.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 })
-      } catch { /* 地形源加载失败不影响地图 */ }
+      // 地形源在部分 Windows/Edge GPU 组合下会导致 globe 渲染后整块变空；
+      // 默认不自动开启，保留 3D 地球/建筑样式即可，稳定性优先。
+
       // 自动旋转：缓慢自转展示地球（机场编辑模式时停止，避免标签/端点拖不动）
       mapboxMap.on('load', () => { if (!editor.isAptEditActive()) mapboxStartSpin() })
       mapboxStartSpin()
@@ -427,13 +423,10 @@ export function useOnlineMapInteraction(cfg) {
       // 机场地面图层：首次加载 + 视口变化时懒加载
       thisMap.on('moveend', ground.updateAirportLayers)
       ground.updateAirportLayers()
-      // 3D 飞机模型层（Three.js custom layer，在 symbol 图标之上）
-      try {
-        if (!mapboxMap.getLayer('aircraft-3d-layer')) {
-          mapboxMap.addLayer(createAircraft3DLayer(mapboxMap))
-        }
-        updateAircraft3D(pilots.value)
-      } catch (e) { console.warn('[Aircraft3D] 初始化失败:', e?.message) }
+      // 3D 飞机模型层：没有在线飞机时不创建 THREE 自定义图层。
+      // 空场景也会初始化 Three.js/WebGL 状态，在部分 DPR/GPU 组合下会把
+      // Mapbox 画布清空（地球显示约 1 秒后消失）。
+      syncAircraft3DLayer()
       // 地图就绪后应用开发者工具光标(十字准星)
       applyDevCursor()
       loading.value = false
@@ -483,15 +476,6 @@ export function useOnlineMapInteraction(cfg) {
           try { if (typeof thisMap.setLanguage === 'function') thisMap.setLanguage('zh-Hans') } catch {}
           // 大气/主题
           applyMapboxFog(isDarkTheme(), false)
-          // 重挂地形（同样必须走服务端代理，不能把 mapbox:// 直接交给 GL）
-          try {
-            if (!thisMap.getSource('mapbox-dem')) {
-              thisMap.addSource('mapbox-dem', {
-                type: 'raster-dem', url: mapboxProxyUrl('v4/mapbox.terrain-rgb.json'), tileSize: 512, maxzoom: 14,
-              })
-            }
-            thisMap.setTerrain({ source: 'mapbox-dem', exaggeration: 1.5 })
-          } catch { /* 地形失败不影响 */ }
           // setStyle 会清空所有自定义 source/layer，全部重挂
           mapboxMarkers = []
           mapboxSources = []
@@ -500,12 +484,9 @@ export function useOnlineMapInteraction(cfg) {
           renderMapboxPilots()
           renderMapboxBoundaries()
           ground.updateAirportLayers()
-          // 重挂 3D 飞机模型层
+          // 重挂 3D 飞机模型层（只有存在飞机时才创建）
           destroyAircraft3D()
-          try {
-            if (!thisMap.getLayer('aircraft-3d-layer')) thisMap.addLayer(createAircraft3DLayer(thisMap))
-            updateAircraft3D(pilots.value)
-          } catch (e) { console.warn('[Aircraft3D] 样式切换重挂失败:', e?.message) }
+          syncAircraft3DLayer()
           applyDevCursor()
         })
       })()
@@ -679,6 +660,26 @@ export function useOnlineMapInteraction(cfg) {
         if (mapboxMap.hasImage(c)) mapboxMap.removeImage(c)
         mapboxMap.addImage(c, img)
       } catch { /* 忽略单个图标加载失败 */ }
+    }
+  }
+
+  /**
+   * 仅在确实有在线飞机时创建 THREE 自定义图层。
+   * 空场景也会占用/重置 Mapbox 的 WebGL 状态，部分高 DPI 屏幕会出现
+   * “地球显示约 1 秒后整块变空”，因此空数据时完全不挂载该图层。
+   */
+  function syncAircraft3DLayer() {
+    if (!mapboxMap || !mapboxMap.isStyleLoaded()) return
+    const hasAircraft = pilots.value.some((p) => p && p.lat && p.lon && p.type !== 'ATC')
+    try {
+      if (hasAircraft && !mapboxMap.getLayer('aircraft-3d-layer')) {
+        mapboxMap.addLayer(createAircraft3DLayer(mapboxMap))
+      }
+      if (mapboxMap.getLayer('aircraft-3d-layer')) {
+        updateAircraft3D(pilots.value)
+      }
+    } catch (e) {
+      console.warn('[Aircraft3D] 初始化失败:', e?.message)
     }
   }
 
@@ -1362,8 +1363,8 @@ html[data-theme='dark'] .cwfp-pop__remarks { color: #94a3b8; }
     if (is3D(activeLayer.value)) {
       renderMapboxPilots()
       renderMapboxBoundaries()
-      // 3D 模型层同步更新（图层未就绪时模块内部缓存数据）
-      try { updateAircraft3D(pilots.value) } catch { /* 静默，下次刷新重试 */ }
+      // 3D 模型层：有飞机时才创建，空数据不初始化 Three.js
+      syncAircraft3DLayer()
     }
   }
 
