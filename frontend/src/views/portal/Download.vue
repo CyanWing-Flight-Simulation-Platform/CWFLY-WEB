@@ -10,7 +10,7 @@
         </p>
         <div class="download-actions">
           <a class="btn btn-primary download-main" :href="installerUrl" download>
-            下载安装包 · 8.29 MB
+            下载安装包 · 8.77 MB
           </a>
           <router-link to="/register" class="btn btn-outline">先注册账号</router-link>
         </div>
@@ -19,7 +19,7 @@
           <span>·</span>
           Windows 10 / 11 64 位
           <span>·</span>
-          更新于 2026-12-12
+          更新于 2026-12-13
         </p>
       </div>
     </section>
@@ -39,11 +39,11 @@
             </div>
             <div>
               <dt>体积</dt>
-              <dd>8.29 MB（8,691,908 字节）</dd>
+              <dd>8.77 MB（9,198,276 字节）</dd>
             </div>
             <div>
               <dt>文件名</dt>
-              <dd><code>CW-link-Setup-1.0.3.exe</code></dd>
+              <dd><code>CW-link-Setup-1.0.3.1.exe</code></dd>
             </div>
             <div>
               <dt>系统</dt>
@@ -67,7 +67,7 @@
           <p class="download-note">
             在 Windows 命令提示符中运行：
           </p>
-          <pre class="sha-command">certutil -hashfile CW-link-Setup-1.0.3.exe SHA256</pre>
+          <pre class="sha-command">certutil -hashfile CW-link-Setup-1.0.3.1.exe SHA256</pre>
         </article>
       </div>
 
@@ -98,17 +98,16 @@
 <script setup>
 import { ref } from 'vue'
 
-const version = '1.0.3'
-const installerUrl = '/update/CW-link-Setup-1.0.3.exe'
-const sha256 = '31b060e42c115184a4c4aa9973a798bd8693ddb26b03e419d54114d4acd062ba'
+const version = '1.0.3.1'
+const installerUrl = '/update/CW-link-Setup-1.0.3.1.exe'
+const sha256 = '686c9b85e93a27188b31baa0918b0ac65fae48423474880a569e8fbd66cbb4cb'
 const copied = ref(false)
 
 const changelog = [
-  '主窗口全量异常兜底，WM_PAINT 使用 RAII，异常不再击穿 Windows 消息循环。',
-  '语音模块改为单线程状态机，修复快速连接/停止导致的崩溃和状态竞争。',
-  'API、FSD、模拟器、交通、语音后台线程统一异常边界，异常只提示不闪退。',
-  '修复官网下载页尾斜杠路由与发版后旧 chunk 导致的白屏问题。',
-  'X-Plane 插件继续使用异步 CSL 扫描与生命周期保护。',
+  '新增 MSFS AI 交通注入：独立 SimConnect 连接、Community 机型匹配、150 NM/30 架上限与创建限速。',
+  '修复 MSFS COM1 频率读取，支持 MHz / Frequency BCD16 双定义，并支持 COM_RADIO_SET_HZ 写回。',
+  '完善 X-Plane COM1/应答机同步、COM1 自动换频与语音抖动缓冲。',
+  '版本系统支持四段版本号，设置页新增 MSFS 交通选项。',
 ]
 
 async function copySha() {
