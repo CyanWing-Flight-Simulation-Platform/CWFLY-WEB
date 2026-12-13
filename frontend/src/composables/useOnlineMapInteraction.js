@@ -4,8 +4,8 @@
  * 职责：
  *  - 双引擎生命周期：AMap 2D（loadAMap / initMap / applyLayer / clampViewportLat）与
  *    Mapbox GL 3D（loadMapboxGL / initMapbox3D / globe + 地形 + 大气），以及 selectLayer → switchEngine；
- *  - 覆盖物渲染：AMap 机组 marker/trail/信息窗与管制边界 polygon/点/label；
- *    Mapbox 机组 symbol 层、trail 线、边界 fill/line、3D 飞机模型层（utils/aircraft3d）；
+ *  - 覆盖物渲染：AMap 机组 marker/信息窗与管制边界 polygon/点/label；
+ *    Mapbox 机组 symbol 层、边界 fill/line、3D 飞机模型层（utils/aircraft3d）；
  *  - 气象雷达（OpenWeatherMap 降水瓦片）在 2D/3D 双引擎的挂载与移除；
  *  - 主题跟随（html[data-theme] MutationObserver）：AMap 底图 style、Mapbox fog 渐变、
  *    机场标注颜色、图标重载；
@@ -535,7 +535,7 @@ export function useOnlineMapInteraction(cfg) {
     layerIds.add('pilots-layer')
     for (const name of mapboxSources) {
       if (name === 'pilots-src') continue
-      layerIds.add(name)            // trail-* / bnd-* 图层
+      layerIds.add(name)            // bnd-* 图层
       layerIds.add(name + '-line')  // 边界线图层
     }
     for (const id of layerIds) {
@@ -700,24 +700,7 @@ export function useOnlineMapInteraction(cfg) {
     if (mapboxMap.getLayer('pilots-layer')) mapboxMap.removeLayer('pilots-layer')
     if (mapboxMap.getSource('pilots-src')) mapboxMap.removeSource('pilots-src')
 
-    pilots.value.forEach(p => {
-      if (!p.lat || !p.lon) return
-      const color = p.rating >= 5 ? '#ff3b30' : '#1a73e8'
-      if (p.trail?.length >= 2) {
-        const coords = [...p.trail.map(t => [t.lon, t.lat]), [p.lon, p.lat]]
-        const srcId = `trail-${p.callsign || Math.random().toString(36).slice(2,8)}`
-        try {
-          if (mapboxMap.getSource(srcId)) {
-            mapboxMap.getSource(srcId).setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } })
-            return
-          }
-          mapboxMap.addSource(srcId, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } } })
-          mapboxMap.addLayer({ id: srcId, type: 'line', source: srcId, paint: { 'line-color': color, 'line-width': 1.5, 'line-opacity': 0.6 } })
-          mapboxSources.push(srcId)
-        } catch {}
-      }
-    })
-
+    // 机组符号层在下方统一创建。
     const withPos = pilots.value.filter(p => p.lat && p.lon)
     if (!withPos.length) return
     await loadAircraftIcons()
@@ -993,30 +976,15 @@ export function useOnlineMapInteraction(cfg) {
       try { pilotInfoWindow.close() } catch { /* ignore */ }
       pilotInfoWindow = null
     }
-    markers.forEach(m => { map.remove(m.marker); if (m.polyline) map.remove(m.polyline) })
+    markers.forEach(m => { map.remove(m.marker) })
     markers = []
 
     pilots.value.forEach(p => {
       if (!p.lat || !p.lon) return
       const color = p.rating >= 5 ? '#ff3b30' : '#1a73e8'
-      const polyline = renderTrail(p, color)
       const marker = renderPilotMarker(p, color)
-      markers.push({ marker, polyline })
+      markers.push({ marker })
     })
-  }
-
-  function renderTrail(p, color) {
-    if (!p.trail?.length || p.trail.length < 2) return null
-    const path = [...p.trail.map(t => toGcj02(t.lon, t.lat)), toGcj02(p.lon, p.lat)]
-    const polyline = new AMap.Polyline({
-      path,
-      strokeColor: color,
-      strokeWeight: 2,
-      strokeOpacity: 0.6,
-      lineJoin: 'round',
-    })
-    map.add(polyline)
-    return polyline
   }
 
   // ===== 机组信息弹窗（InfoWindow）=====

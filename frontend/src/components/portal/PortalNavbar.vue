@@ -122,7 +122,7 @@ const navGroups = [
     id: 'tools',
     label: '飞行工具',
     items: [
-      { to: '/map', label: '在线地图', desc: '实时机组、航迹与空域' },
+      { to: '/map', label: '在线地图', desc: '实时机组与空域' },
       { to: '/charts', label: '航情查询', desc: '机场航图与航路资料' },
       { to: '/weather', label: '气象报文', desc: 'METAR / TAF 查询' },
       { to: '/flight-plan', label: '飞行计划', desc: '提交与同步连飞计划' },
