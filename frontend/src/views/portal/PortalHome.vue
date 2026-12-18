@@ -7,10 +7,8 @@
         <div class="hero__actions">
           <template v-if="userStore.isLoggedIn">
             <router-link to="/dashboard" class="btn-primary">进入飞控</router-link>
-            <a href="/update/CW-link-Setup-1.0.3.exe" class="btn-outline" download>下载 CW-link</a>
           </template>
           <template v-else>
-            <a href="/update/CW-link-Setup-1.0.3.exe" class="btn-primary" download>下载 CW-link</a>
             <router-link to="/register" class="btn-outline">立即注册</router-link>
             <router-link to="/login" class="btn-outline">已有账号？登录</router-link>
           </template>
