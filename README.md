@@ -114,6 +114,84 @@ uvicorn app.main:app --host 127.0.0.1 --port 3001 --reload
 
 前端为纯 JavaScript 项目，没有 TypeScript 构建步骤。
 
+## 项目架构
+
+本节说明系统组成、运行时边界与关键数据流，不展开目录树（目录结构见下一节）。
+
+### 系统总览
+
+```mermaid
+flowchart LR
+  subgraph Client["浏览器"]
+    SPA["Vue 3 SPA<br/>Router / Pinia / Axios / Socket.IO"]
+    MAP["地图与可视化<br/>高德 / Mapbox / three.js"]
+  end
+
+  subgraph Edge["接入层"]
+    NGINX["Nginx<br/>TLS / 静态资源 / 反向代理"]
+  end
+
+  subgraph App["应用层"]
+    API["FastAPI API<br/>cwfly-api-py :3001"]
+    SOCK["Socket.IO<br/>同进程 ASGI"]
+    WORKER["后台 Worker<br/>cwfly-worker-py"]
+    RELAY["UDP 语音中继<br/>独立进程"]
+  end
+
+  subgraph Data["数据层"]
+    MYSQL[("MySQL 8<br/>主数据")]
+    REDIS[("Redis<br/>可选共享状态")]
+    FILES["本地磁盘<br/>uploads / 备份"]
+  end
+
+  subgraph External["关联系统"]
+    FSD["FSD 连飞服务器<br/>独立仓库"]
+    EXT["SMTP / 地图 / 气象 / OAuth"]
+  end
+
+  SPA -->|HTTPS| NGINX
+  MAP -->|瓦片 / 气象| EXT
+  NGINX -->|静态 dist| SPA
+  NGINX -->|/api /uploads| API
+  NGINX -->|/socket.io| SOCK
+  API --> MYSQL
+  API --> REDIS
+  API --> FILES
+  API -->|FSD Token / whazzup| FSD
+  API -->|语音控制面| RELAY
+  API --> EXT
+  WORKER --> MYSQL
+  WORKER --> REDIS
+  WORKER --> FILES
+  WORKER -->|轮询 / 备份| FSD
+```
+
+### 分层职责
+
+| 层 | 职责 | 关键边界 |
+|---|---|---|
+| 浏览器 SPA | 公开门户、登录后工作台、管理后台；路由守卫、Pinia 状态、Axios 业务请求、Socket.IO 实时通道、地图/航图/3D 可视化 | 不直接访问 MySQL/Redis；所有业务写入经 `/api`，实时事件经 `/socket.io` |
+| Nginx 接入 | TLS 终止、静态站点与 `dist/assets` 直出、`/api` 与 `/uploads` 反代、`/socket.io` WebSocket 升级、限流/安全头 | 静态资源与 API 同源；前端不需要跨域访问 API |
+| FastAPI API | 认证与权限（JWT、角色/评级、二次验证）、业务路由、服务层规则、审计、上传校验、限流/WAF/CSRF、Socket.IO 事件 | 服务端是身份与业务状态的唯一权威；客户端提交的 cid/username 不直接采信 |
+| 后台 Worker | 定时 whazzup 生成、FSD 状态轮询、在线/登录/安全事件清理、数据库与指纹备份、缓存预热 | 生产环境 API 进程设置 `BACKGROUND_JOBS=0`，定时任务由独立 worker 承载，避免多 worker 重复执行 |
+| 数据层 | MySQL 8 保存用户、权限、飞行计划、内容、审计与业务数据；Redis 用于可选的跨进程共享状态；本地磁盘保存上传与备份 | Redis 未配置时相关能力回退到进程内实现，适合单实例/本地开发；多 worker 部署建议启用 |
+| 关联系统 | FSD 连飞服务器、UDP 语音中继、ATC 中心、QQ 机器人、文档站、邮件与地图/气象/第三方认证 | 均为独立仓库或进程，通过 API、whazzup、短时 Token 与受控端口集成；本仓库只负责平台 API 与前端 |
+
+### 关键数据流
+
+1. **HTTP 业务请求**：浏览器 → Nginx → FastAPI 中间件链 → 路由 → 服务层 → MySQL/Redis → 统一 JSON 响应。登录态使用 JWT 会话（滑动续签，可能通过 `X-Renewed-Token` 返回新 token）；写操作经过 CSRF、限流、WAF 与业务权限校验。
+2. **实时通道**：Socket.IO 握手经 Nginx 升级到 API 同进程的 ASGI Socket.IO；服务端校验 token 后把身份写入 socket session，在线状态与 `fsd:update`、活动房间消息写入/广播。多 worker 时配置 `SOCKETIO_REDIS_URL` 使用 Redis manager 共享状态。
+3. **飞行计划与 FSD**：前端经 `/api/flightplans` 创建/修改计划，API 写入 MySQL 并与 FSD 管理接口同步；FSD 侧生成 whazzup 快照，worker 定时轮询并广播在线状态。FSD 登录使用短时 `/api/auth/fsd-token` 凭据，不在客户端保存长期 FSD 口令。
+4. **语音**：API 的 `/api/voice` 控制面负责鉴权、频道与 UDP 中继地址/Token 下发；实际音频由客户端直连独立 UDP 语音中继进程，不经过 HTTP API，避免语音流量挤占业务请求。
+5. **上传与文件**：头像、海报等上传经 API 扩展名/MIME/大小校验后落本地磁盘，仅安全子目录由 API 静态暴露；会议文档解析入库，不作为可直接访问的静态页面，降低同源存储型 XSS 风险。
+6. **后台任务**：worker 周期生成 whazzup、轮询 FSD、清理过期在线/安全/登录记录并执行备份；API 只读取结果，不在每个请求中重复计算。
+
+### 部署拓扑
+
+- 生产环境由 Nginx + PM2 编排：Nginx 直出 `dist/`，`/api`、`/socket.io`、`/uploads` 转发到本机 `127.0.0.1:3001` 的 FastAPI ASGI 服务。
+- `cwfly-api-py` 承载 HTTP 与 Socket.IO；`cwfly-worker-py` 承载定时任务；FSD、UDP 语音中继、ATC 中心、BOT、文档站作为独立进程/仓库运行。
+- 更新包与客户端下载文件作为 `/update` 静态资源发布；主站与 ATC/文档站共用一台边缘 Nginx，按域名与路径隔离。
+
 ## 目录结构
 
 ```text
