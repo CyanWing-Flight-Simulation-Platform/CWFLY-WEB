@@ -55,8 +55,9 @@ npm run build         # 提交 PR 前必须能构建通过
 type(scope): 摘要
 ```
 
-- `type` 必填、小写；`scope` 可选，用名词标识影响面；`摘要` 一句话说清「做了什么」，中文或英文均可，不加句号。
+- `type` 必填、小写；`scope` 可选，用名词标识影响面；`摘要` 必须使用英文，一句话说清「做了什么」，不加句号。
 - 一次提交只做一类改动；格式化 / 重命名请单独提交。
+- **自 2026-12-18 起，新提交的标题与正文必须使用英文**；历史中文提交保留，不做重写。
 
 ### type 取值
 
@@ -86,13 +87,13 @@ type(scope): 摘要
 ### 示例
 
 ```
-feat(nav): 顶栏布局支持三段式切换
-fix(auth): 验证码发送按钮重复点击导致 429
-perf(map): 在线地图按路由懒加载 three.js 与飞机模型
-refactor(layout): 拆分 AppLayout 为 Sidebar/TopBar 子组件
-docs(readme): 补充本地开发端口说明
-build(deps): 升级 vite 到 5.4.x
-chore: 删除未引用的旧背景图
+feat(nav): support three-section top navigation layout
+fix(auth): prevent duplicate clicks on the verification code button
+perf(map): lazy-load three.js and aircraft models per route
+refactor(layout): split AppLayout into Sidebar and TopBar components
+docs(readme): document local development ports
+build(deps): upgrade vite to 5.4.x
+chore: remove unused legacy background image
 ```
 
 ### 破坏性变更
@@ -100,14 +101,14 @@ chore: 删除未引用的旧背景图
 不兼容变更在 type/scope 后加 `!`，并在 body 里写 `BREAKING CHANGE:` 说明影响与迁移方式：
 
 ```
-feat(api)!: 统一接口响应为 { code, message, data }
+feat(api)!: wrap all API responses in { code, message, data }
 
-BREAKING CHANGE: 旧版直接返回数据体的接口全部改为包裹结构，调用方需读取 res.data.data。
+BREAKING CHANGE: endpoints that previously returned raw payloads now use the wrapper; clients must read res.data.data.
 ```
 
 ### 提交信息反例
 
-- `update`、`fix bug`、`改了点东西` —— 没有类型与影响面，无法检索。
+- `update`、`fix bug`、`misc changes` —— 没有类型与影响面，无法检索。
 - 一个提交同时改导航、表单、样式、依赖 —— 无法 review、无法二分定位。
 - 提交里夹带 `.env`、服务器地址、密钥 —— 直接拒绝。
 
