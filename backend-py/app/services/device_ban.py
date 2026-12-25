@@ -81,12 +81,16 @@ async def is_device_banned(
     *,
     ip: Optional[str] = None,
     cid: Optional[str] = None,
+    ip_fallback_always: bool = False,
 ) -> bool:
     """判断设备/账号/IP 是否被封禁。
 
     - ``device_fp`` 为空时**不会直接放行**：仍会查询 ``ip:``/``cid:`` 标记与账号历史设备；
     - ``cid`` 已知时额外做账号兜底（历史上用过的任一指纹被封禁 → 判封禁），
       因此「省略或更换 X-Device-Fp」不能绕过封禁。
+    - F-03 收窄 NAT 误伤：带指纹的普通登录**不再**用 ``ip:`` 标记拦（同出口的其他账号
+      不受牵连），改由 ``cid:`` 标记 + 账号历史设备兜底；``ip:`` 只在空指纹时兜底。
+      注册场景传 ``ip_fallback_always=True``（此时无账号历史可查，IP 仍是必要兜底）。
     """
     fp = str(device_fp or "").strip()
     cid_text = str(cid or "").strip()
@@ -96,7 +100,7 @@ async def is_device_banned(
         keys.append(fp)
     if cid_text:
         keys.append(CID_BAN_PREFIX + cid_text)
-    if ip_text:
+    if ip_text and (ip_fallback_always or not fp):
         keys.append(IP_BAN_PREFIX + ip_text)
     if not keys and not cid_text:
         return False

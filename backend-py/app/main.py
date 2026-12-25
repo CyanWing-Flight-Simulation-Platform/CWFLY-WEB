@@ -178,7 +178,7 @@ app.add_middleware(
 )
 app.add_middleware(GatewayMiddleware)            # UA 过滤 + 安全头 + 续签/限流头 + IP 聚合 + 访问日志（合并）
 app.add_middleware(IpBanMiddleware)              # IP 封禁（IpBan > 白名单 > IpList）
-app.add_middleware(RateLimitMiddleware, limit=GLOBAL_API)  # /api 全局 60 次/分钟
+app.add_middleware(RateLimitMiddleware, limit=GLOBAL_API)  # /api 全局 300 次/分钟（共享 store，故障回退内存）
 app.add_middleware(AuditContextMiddleware)  # 审计日志读取 IP/UA 的请求上下文
 app.add_middleware(CSRFMiddleware)  # Cookie 会话的写请求 CSRF 双提交校验
 app.add_middleware(WAFMiddleware)  # 自研轻量 WAF：扫描/注入特征拦截

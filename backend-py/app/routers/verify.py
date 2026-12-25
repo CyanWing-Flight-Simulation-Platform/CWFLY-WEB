@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import time
@@ -34,6 +35,7 @@ from app.middleware.rate_limit import (
     rate_limiter,
 )
 from app.services import users
+from app.services import rate_limit_store
 from app.services.mailer import (
     VerificationUnavailable,
     fire_and_forget_thread,
@@ -194,7 +196,7 @@ async def _json_body(request: Request) -> dict[str, Any]:
     dependencies=[Depends(verify_limiter), Depends(code_fp_limiter), Depends(require_pow_token)],
 )
 async def send_code(request: Request, response: Response, db: AsyncSession = Depends(get_db)) -> Any:
-    """守卫链：IP 限流 → 设备指纹限流 → 60s 冷却(DB) → PoW → 邮箱占用 → 发信。
+    """守卫链：IP 限流 → 设备指纹限流 → 目标邮箱 60s 冷却(共享) → 60s 冷却(DB) → PoW → 邮箱占用 → 发信。
 
     返回：200（带 cooldown:60）/ 400 / 404 / 409 / 429（带剩余秒 cooldown）/ 502 / 500。
     """
@@ -218,11 +220,32 @@ async def send_code(request: Request, response: Response, db: AsyncSession = Dep
 
         _prune_memory_cache()  # 惰性清理内存降级缓存
 
+        # ===== 安全（F-07）：按「目标邮箱」统一写 60s 共享冷却（与邮箱是否存在无关）=====
+        # 以前只在 should_send 时写冷却 → 已存在邮箱第二次 429、不存在邮箱永远 200，可枚举。
+        # 现在先按邮箱哈希递增共享 RateLimit 计数（多 worker 一致），存在/不存在都走同一分支。
+        email_norm = email.strip().lower()
+        cooldown_key = (
+            "verify-send-email:" + hashlib.sha256(email_norm.encode("utf-8")).hexdigest()[:40]
+        )
+        cooldown_hit = 0
+        cooldown_left = SEND_COOLDOWN_MS // 1000
+        try:
+            cooldown_hit, cooldown_left = await rate_limit_store.increment(
+                cooldown_key, SEND_COOLDOWN_MS // 1000
+            )
+        except Exception:  # noqa: BLE001 - 与既有速率限制一致：存储故障时降级内存兜底
+            cooldown_hit = 0
+        if cooldown_hit > 1:
+            remain_sec = max(int(cooldown_left), 1)
+            return out(fail(429, f"发送过于频繁，请 {remain_sec} 秒后重试", cooldown=remain_sec))
+
         # ===== 服务器强制冷却（数据库，跨实例生效）=====
         last_send = await _get_last_send(db, email)
         remain = math.ceil((last_send + SEND_COOLDOWN_MS - _now_ms()) / 1000)
         if remain > 0:
             return out(fail(429, f"发送过于频繁，请 {remain} 秒后重试", cooldown=remain))
+        # 进程内降级缓存也统一写入（DB 故障时两次请求仍同语义）；存在/不存在同等对待。
+        _set_last_send(email)
 
         # 人机验证：由 require_pow_token 依赖统一把关（Cloudflare Turnstile 已下线）
         #
@@ -236,6 +259,7 @@ async def send_code(request: Request, response: Response, db: AsyncSession = Dep
         else:  # register / bind：仅未占用邮箱才发
             should_send = exists is None
         if not should_send:
+            # 与「已发送」完全一致的响应；冷却已在上面统一写入（共享 + 内存兜底）。
             return out(ok(message="验证码已发送", cooldown=SEND_COOLDOWN_MS // 1000))
 
         if not settings.SMTP_HOST or not settings.SMTP_FROM_EMAIL:
@@ -248,7 +272,6 @@ async def send_code(request: Request, response: Response, db: AsyncSession = Dep
             await store_code(email, code, p)
         except VerificationUnavailable:
             return out(fail(503, "验证码服务暂不可用，请稍后重试"))
-        _set_last_send(email)
 
         async def _mail_job() -> None:
             try:

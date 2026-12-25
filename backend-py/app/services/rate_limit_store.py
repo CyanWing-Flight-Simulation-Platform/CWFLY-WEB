@@ -8,12 +8,17 @@
 from __future__ import annotations
 
 import logging
+import time
+from typing import Any
 
 from sqlalchemy import text
 
 log = logging.getLogger("cwfly.rate_limit_store")
 
 _ready = False
+_op_counter = 0
+CLEANUP_EVERY_OPS = 256
+CLEANUP_BATCH = 2000
 
 
 async def ensure_table() -> None:
@@ -58,6 +63,7 @@ async def ensure_table() -> None:
 
 async def increment(rate_key: str, window_seconds: int) -> tuple[int, int]:
     """递增并返回 (命中次数, 剩余秒数)；DB 故障返回 (0, window) 表示放行。"""
+    global _op_counter
     try:
         from app.db.session import SessionLocal
 
@@ -87,6 +93,10 @@ async def increment(rate_key: str, window_seconds: int) -> tuple[int, int]:
             return 1, window_seconds
         hits = int(row._mapping["hits"] or 0)
         left = int(row._mapping["left"] or 0)
+        # 安全（F-08）：每 256 次自增顺带清理一批已过期的限流行，避免 RateLimit 表长期增长。
+        _op_counter += 1
+        if _op_counter % CLEANUP_EVERY_OPS == 0:
+            await cleanup_expired()
         return hits, max(left, 0)
     except Exception as exc:  # noqa: BLE001
         log.warning("[RateLimitStore] increment 失败（fail-open）: %s", exc)
@@ -118,4 +128,21 @@ async def reset_key(rate_key: str) -> None:
         pass
 
 
-__all__ = ["ensure_table", "increment", "decrement", "reset_key"]
+async def cleanup_expired(batch: int = CLEANUP_BATCH) -> int:
+    """删除已过期的限流行（按 resetAt 索引，单批限量），返回删除行数；失败返回 0。"""
+    try:
+        from app.db.session import SessionLocal
+
+        limit = max(1, min(int(batch), 10000))
+        async with SessionLocal() as db:
+            result = await db.execute(
+                text(f"DELETE FROM `RateLimit` WHERE `resetAt` < NOW(3) LIMIT {limit}")
+            )
+            await db.commit()
+            return int(result.rowcount or 0)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[RateLimitStore] cleanup_expired 失败（忽略）: %s", exc)
+        return 0
+
+
+__all__ = ["ensure_table", "increment", "decrement", "reset_key", "cleanup_expired"]

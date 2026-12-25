@@ -25,14 +25,15 @@ from app.db.session import get_db
 from app.deps import CurrentUser, require_rating
 from app.middleware.rate_limit import Limit, PIXEL, NETWORK_INFO, rate_limiter
 from app.services import security_events
+from app.services.token import TokenError, verify_token
 from app.utils.client import (
     get_client_ip,
     get_device_fp,
     get_referrer,
     get_user_agent,
-    get_user_id,
 )
 from app.utils.json_compat import JSJSONResponse
+from app.utils.session_cookie import access_token_from_request
 
 log = logging.getLogger("cwfly.security")
 router = APIRouter(prefix="/security", tags=["security"])
@@ -90,6 +91,28 @@ def _with_rate_limit_headers(injected: Response, out: Response) -> Response:
     return out
 
 
+def _verified_user_id(request: Request) -> str:
+    """F-10：只从受验的会话 Cookie / Bearer 取用户 CID；忽略 `_uid` 查询参数。
+
+    验签失败、过期、已登出/已改密（jti 黑名单 / token_epoch）时返回空串。
+    """
+    state_user = getattr(request.state, "user", None)
+    if isinstance(state_user, dict) and state_user.get("cid"):
+        return str(state_user.get("cid") or "")
+    token = access_token_from_request(request)
+    if not token:
+        header = request.headers.get("authorization") or ""
+        if header[:7].lower() == "bearer ":
+            token = header[7:].strip()
+    if not token:
+        return ""
+    try:
+        decoded = verify_token(token)
+    except TokenError:
+        return ""
+    return str(decoded.get("cid") or "").strip()
+
+
 # ==================== 1. 追踪像素：1×1 透明 GIF ====================
 @router.get("/pixel.gif", dependencies=[Depends(pixel_limiter)])
 async def pixel_gif(request: Request, response: Response) -> Response:
@@ -105,7 +128,8 @@ async def pixel_gif(request: Request, response: Response) -> Response:
     # 来源页面标识（<img> 无法带自定义头，只能走 query）
     ref_raw = request.query_params.get("_ref")
     path = str(ref_raw)[:500] if ref_raw else ""
-    user_id = get_user_id(request)  # _uid 查询参数（登录 CID）
+    # 安全（F-10）：只接受受验会话身份，忽略 `_uid` 查询参数（可由匿名请求伪造）。
+    user_id = _verified_user_id(request)
     net_raw = request.query_params.get("_net")  # effectiveType|downlink|rtt|saveData
     network = str(net_raw)[:200] if net_raw else ""
 

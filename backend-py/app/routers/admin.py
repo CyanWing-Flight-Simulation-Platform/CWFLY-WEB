@@ -3267,6 +3267,13 @@ async def admin_delete_ticket(
         return _fail(404, "not found")
     await db.execute(text("DELETE FROM `Ticket` WHERE `id` = :id"), {"id": ticket_id})
     await db.commit()
+    # F-09：解除该工单对附件记录的绑定（上传者/管理员仍可按记录访问）
+    try:
+        from app.services import tickets_service as _tickets_service
+
+        await _tickets_service.unlink_ticket_attachments(db, ticket_id)
+    except Exception:  # noqa: BLE001
+        pass
     return _AdminResponse({"success": True, "message": "deleted"})
 
 

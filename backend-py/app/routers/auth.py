@@ -233,7 +233,13 @@ async def register(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
     register_ip = get_client_ip(request)
 
     # 设备指纹黑名单（F-03：空指纹也按 IP/cid 标记兜底，不再直接跳过）
-    if await is_device_banned(register_fp, ip=register_ip, cid=str(cid or "").strip()):
+    # 注册时无账号历史可查 → 显式始终启用 IP 兜底（ip_fallback_always=True）。
+    if await is_device_banned(
+        register_fp,
+        ip=register_ip,
+        cid=str(cid or "").strip(),
+        ip_fallback_always=True,
+    ):
         return fail(403, "该设备已被封禁，无法注册新账号", code="DEVICE_BANNED")
     # 同一设备/网络只能注册一次（数据库持久化）
     if register_fp:

@@ -47,10 +47,11 @@ def get_referrer(request: Request) -> str:
 
 
 def get_user_id(request: Request) -> str:
-    """登录用户 CID：优先 query `_uid`，否则取认证后的 JWT。"""
-    q = request.query_params.get("_uid")
-    if q:
-        return str(q).strip()
+    """登录用户 CID：只取服务端认证后的 `request.state.user`。
+
+    安全（F-10）：不再读取 query `_uid`——该参数可由匿名请求任意伪造
+    （`<img src="/api/security/pixel.gif?_uid=...">`），会把安全事件归到他人名下。
+    """
     user: Any = getattr(request.state, "user", None)
     if isinstance(user, dict):
         return str(user.get("cid") or "")

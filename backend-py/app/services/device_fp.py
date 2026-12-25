@@ -120,8 +120,15 @@ async def collect_user_device_fps(cid: Any) -> list[str]:
     return fps
 
 
+RECENT_LOGIN_IP_LIMIT = 3
+
+
 async def collect_user_ips(cid: Any) -> list[str]:
-    """收集一个账号关联的主要来源 IP（注册 IP + 最近登录 IP），用于封禁兜底。"""
+    """收集一个账号关联的「主要来源 IP」：注册 IP + 最近 3 个不同登录 IP。
+
+    F-03 收窄：以前收集最近 200 条登录日志里的全部不同 IP，可能连带封掉共享 NAT /
+    动态出口的无关用户；现在只保留注册 IP + 最近 3 个不同登录 IP（仍覆盖主要来源）。
+    """
     uid = str(cid or "").strip()
     if not uid:
         return []
@@ -144,13 +151,20 @@ async def collect_user_ips(cid: Any) -> list[str]:
             await db.execute(
                 text(
                     "SELECT `ip` FROM `LoginLog` WHERE `userId` = :cid "
-                    "ORDER BY `id` DESC LIMIT 200"
+                    "ORDER BY `id` DESC LIMIT 30"
                 ),
                 {"cid": uid},
             )
         ).all()
+        login_added = 0
         for item in logs:
-            _add(item._mapping.get("ip"))
+            ip = str(item._mapping.get("ip") or "").strip()
+            if not ip or ip in seen:
+                continue
+            _add(ip)
+            login_added += 1
+            if login_added >= RECENT_LOGIN_IP_LIMIT:
+                break
     return ips
 
 
@@ -191,5 +205,6 @@ __all__ = [
     "ban_device_fp",
     "collect_user_device_fps",
     "collect_user_ips",
+    "RECENT_LOGIN_IP_LIMIT",
     "ban_user_devices",
 ]

@@ -170,8 +170,12 @@ def should_renew(decoded: dict[str, Any]) -> bool:
 
 
 # ---------------------------------------------------------------- PoW token
-def sign_pow_token(sid: str, ttl_seconds: int) -> str:
-    """签发 PoW 通过令牌（独立密钥域，永不接受为 access token）。"""
+def sign_pow_token(sid: str, ttl_seconds: int, *, ip_hash: str | None = None) -> str:
+    """签发 PoW 通过令牌（独立密钥域，永不接受为 access token）。
+
+    安全（F-05）：可选 ``ip_hash`` 写入 `iph` 声明，把令牌绑定到签发时的来源 IP
+    （只存哈希，不存原始 IP）。旧令牌没有该声明时由校验方按「部署前存量 token」兼容。
+    """
     iat = int(time.time())
     payload = {
         "typ": POW_TYP,
@@ -179,6 +183,8 @@ def sign_pow_token(sid: str, ttl_seconds: int) -> str:
         "iat": iat,
         "exp": iat + int(ttl_seconds),
     }
+    if ip_hash:
+        payload["iph"] = str(ip_hash)
     return pyjwt.encode(payload, derive_pow_key(), algorithm="HS256")
 
 

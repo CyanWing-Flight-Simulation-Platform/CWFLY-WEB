@@ -17,6 +17,7 @@ challenge 与 verify 可能落在不同进程，内存字典会让隐身验证�
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -27,11 +28,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 
 from app.deps import AuthFailure
+from app.middleware.rate_limit import Limit, rate_limiter
 from app.services.token import (
     TokenError,
     sign_pow_token,
     verify_pow_token,
 )
+from app.utils.client import get_client_ip
 from app.utils.json_compat import JSJSONResponse
 
 log = logging.getLogger("cwfly.captcha")
@@ -44,6 +47,14 @@ POW_TOKEN_TTL_SECONDS = 10 * 60       # 通过后签发的短期 JWT 有效期
 DEFAULT_DIFFICULTY = 4                # 前导 0 的十六进制位数（4 ≈ 平均 6.5 万次哈希）
 MAX_CHALLENGES = 20000                # 内存保护上限
 POW_TOKEN_HEADER = "X-PoW-Token"
+POW_TOKEN_MAX_USES = 60               # 单个 PoW token 最多可被 60 次受保护请求复用（F-05）
+POW_IP_HASH_LABEL = "cwfly-pow-ip-v1"
+
+# F-05：challenge / verify 的共享限流（按 IP，走 rate_limit_store + 内存兜底）
+_POW_CHALLENGE_LIMIT = Limit("pow-challenge", 60, 30, "请求过于频繁，请稍后再试")
+_POW_VERIFY_LIMIT = Limit("pow-verify", 60, 60, "请求过于频繁，请稍后再试")
+pow_challenge_limiter = rate_limiter(_POW_CHALLENGE_LIMIT)
+pow_verify_limiter = rate_limiter(_POW_VERIFY_LIMIT)
 
 # ===== 内存存储（默认）=====
 _CHALLENGES: dict[str, dict[str, Any]] = {}
@@ -138,7 +149,13 @@ def _sha256_leading_zeros(raw: str, difficulty: int) -> bool:
     return digest.startswith("0" * difficulty)
 
 
-def _sign_pow_token(sid: str) -> str:
+def pow_ip_hash(ip: str | None) -> str:
+    """PoW 令牌的 IP 绑定值（只存哈希，不存原始 IP）。"""
+    raw = f"{str(ip or '').strip()}|{POW_IP_HASH_LABEL}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _sign_pow_token(sid: str, ip_hash: str = "") -> str:
     """签发 PoW 令牌。
 
     安全（P0-3）：改用**独立派生密钥** `HMAC(JWT_SECRET, "pow")`（见
@@ -146,7 +163,7 @@ def _sign_pow_token(sid: str) -> str:
     导致 PoW 令牌可当登录令牌使用（认证绕过）。密钥域隔离后，即使 access token 校验
     出现遗漏，签名本身也互不承认。
     """
-    return sign_pow_token(sid, POW_TOKEN_TTL_SECONDS)
+    return sign_pow_token(sid, POW_TOKEN_TTL_SECONDS, ip_hash=ip_hash or None)
 
 
 def _verify_pow_token(token: str) -> dict[str, Any]:
@@ -159,7 +176,7 @@ def _verify_pow_token(token: str) -> dict[str, Any]:
 # ===== 接口 =====
 
 
-@router.get("/challenge")
+@router.get("/challenge", dependencies=[Depends(pow_challenge_limiter)])
 async def issue_challenge(request: Request) -> JSJSONResponse:
     """下发一次性 PoW challenge（5 分钟有效）。"""
     sid = secrets.token_hex(8)
@@ -190,7 +207,7 @@ async def issue_challenge(request: Request) -> JSJSONResponse:
     )
 
 
-@router.post("/verify")
+@router.post("/verify", dependencies=[Depends(pow_verify_limiter)])
 async def verify_challenge(request: Request) -> JSJSONResponse:
     """校验 PoW 解；验证前已 pop（防重放），通过后签发短期 JWT。"""
     try:
@@ -217,7 +234,9 @@ async def verify_challenge(request: Request) -> JSJSONResponse:
     if not _sha256_leading_zeros(challenge + nonce, difficulty):
         return JSJSONResponse({"success": False, "message": "人机验证未通过"}, status_code=400)
 
-    token = _sign_pow_token(str(record.get("sid") or ""))
+    token = _sign_pow_token(
+        str(record.get("sid") or ""), pow_ip_hash(get_client_ip(request))
+    )
     return JSJSONResponse(
         {
             "success": True,
@@ -238,7 +257,28 @@ async def require_pow_token(request: Request) -> dict[str, Any]:
     token = (request.headers.get(POW_TOKEN_HEADER) or "").strip()
     if not token:
         raise AuthFailure(403, "人机验证未通过，请刷新页面后重试")
-    return _verify_pow_token(token)
+    payload = _verify_pow_token(token)
+    # 安全（F-05）：令牌绑定签发时的来源 IP。旧令牌（部署前签发、无 iph）在 TTL 内兼容放行。
+    claimed = str(payload.get("iph") or "")
+    if claimed:
+        expected = pow_ip_hash(get_client_ip(request))
+        if not hmac.compare_digest(claimed, expected):
+            raise AuthFailure(403, "人机验证已过期，请刷新页面后重试")
+    # 安全（F-05）：限制单个令牌的使用次数（共享存储，多 worker 一致）；正常流程远低于 60 次。
+    sid = str(payload.get("sid") or "").strip()
+    ttl = int(payload.get("exp") or 0) - int(time.time())
+    if sid and ttl > 0:
+        try:
+            from app.services import rate_limit_store
+
+            uses, _left = await rate_limit_store.increment(f"pow-token-use:{sid}", ttl)
+            if uses > POW_TOKEN_MAX_USES:
+                raise AuthFailure(403, "人机验证已失效，请刷新页面后重试")
+        except AuthFailure:
+            raise
+        except Exception:  # noqa: BLE001 - 与既有速率限制一致：存储故障时 fail-open
+            pass
+    return payload
 
 
 @router.get("/status")
@@ -259,4 +299,8 @@ __all__ = [
     "POW_TOKEN_TTL_SECONDS",
     "DEFAULT_DIFFICULTY",
     "POW_TOKEN_HEADER",
+    "POW_TOKEN_MAX_USES",
+    "pow_ip_hash",
+    "pow_challenge_limiter",
+    "pow_verify_limiter",
 ]
