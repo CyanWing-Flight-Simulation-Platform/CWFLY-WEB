@@ -271,11 +271,16 @@ async def _consent_context(data: dict[str, Any], db: AsyncSession) -> dict[str, 
     cid = str(data.get("cid") or "")
     client_id = str(data.get("client_id") or "")
     meta = await oauth.app_meta(db, client_id)
+    client = await oauth.get_client(db, client_id)
     user = await users_service.find_user_public(db, cid) or {}
     scopes = [s for s in str(data.get("scope") or "").split() if s]
     return {
         "appName": meta["name"],
         "appOrigin": (meta.get("homepage") or "").split("://")[-1].strip("/"),
+        # 前端加固（待 web-docs-owner 接入）：展示实际回调地址，并提示该应用是否将获得
+        # 完整平台登录态（platform_token）。旧前端忽略这两个新增字段，不影响现有流程。
+        "redirectUri": str(data.get("redirect_uri") or ""),
+        "platformAccess": oauth.may_issue_platform_token(client),
         "userName": str(user.get("username") or cid),
         "cid": cid,
         "scopes": [{"label": oauth.SCOPE_LABELS.get(s, s)} for s in scopes],
@@ -405,8 +410,12 @@ async def token_endpoint(request: Request, db: AsyncSession = Depends(get_db)) -
         issued = await oauth.issue_token(
             db, cid=consumed["cid"], client_id=client_id, scope=consumed["scope"]
         )
-        # first-party 客户端（CW-link）：额外换发平台会话 JWT，桌面端登录后即可直接调用平台 API
-        if client_meta.get("firstParty"):
+        # first-party 客户端（CW-link）：额外换发平台会话 JWT，桌面端登录后即可直接调用平台 API。
+        # 安全（F-01）：只认服务端内置白名单 + 回环回调；普通 DB 客户端即使 firstParty=1
+        # 或 isPublic=1 也不能换发平台会话 JWT。内置客户端不可被 admin API 改写。
+        if oauth.may_issue_platform_token(client_meta) and oauth._loopback_redirect_match(
+            client_meta, redirect_uri
+        ):
             profile_user = await users_service.find_user_public(db, consumed["cid"])
             if profile_user:
                 issued["platform_token"] = sign_token(profile_user)

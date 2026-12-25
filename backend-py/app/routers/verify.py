@@ -66,15 +66,33 @@ _CODE_FP_LIMIT = Limit("verify-code-fp", 24 * 60 * 60, 10, "验证码发送过�
 
 
 async def code_fp_limiter(request: Request, response: Response) -> None:
-    """对齐 Node codeFpLimiter 的 keyGenerator：`fp:<X-Device-Fp>`，无该头则按 IP。"""
+    """对齐 Node codeFpLimiter 的 keyGenerator：`fp:<X-Device-Fp>`，无该头则按 IP。
+
+    安全（F-03）：设备指纹由客户端提供，轮换/省略 X-Device-Fp 可重置 fp 桶；
+    这里额外叠加一个共享存储的 IP 日级兜底桶（30 次/24h），IP 级 5/15min 的
+    ``verify_limiter`` 仍然生效。
+    """
     fp = request.headers.get("x-device-fp") or ""
-    key = f"fp:{fp}" if fp else (get_client_ip(request) or "unknown")
+    ip = get_client_ip(request) or "unknown"
+    key = f"fp:{fp}" if fp else ip
     allowed, remaining, reset = _consume(_CODE_FP_LIMIT, key)
     response.headers["RateLimit-Limit"] = str(_CODE_FP_LIMIT.max_requests)
     response.headers["RateLimit-Remaining"] = str(remaining)
     response.headers["RateLimit-Reset"] = str(reset)
     if not allowed:
         raise RateLimitExceeded(_CODE_FP_LIMIT.message, _CODE_FP_LIMIT.max_requests, reset)
+    # IP 兜底桶（跨 worker 共享）：即使每个 fp 都是新桶，同一 IP 每天最多 30 次。
+    ip_limited = False
+    ip_left = 0
+    try:
+        from app.services import rate_limit_store
+
+        hits, ip_left = await rate_limit_store.increment(f"verify-code-fp-ip:{ip}", 24 * 60 * 60)
+        ip_limited = hits > 30
+    except Exception:  # noqa: BLE001 - 与现有速率限制一致：存储故障时 fail-open
+        ip_limited = False
+    if ip_limited:
+        raise RateLimitExceeded(_CODE_FP_LIMIT.message, 30, max(int(ip_left or 1), 1))
 
 
 # ==================== 响应工具（与 Node res.json 等价） ====================

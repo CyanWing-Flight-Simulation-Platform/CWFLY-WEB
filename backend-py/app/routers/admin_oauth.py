@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.session import get_db
 from app.deps import CurrentUser, require_admin_access, require_permission
 from app.services import oauth2 as oauth
@@ -87,6 +88,7 @@ async def _rows(db: AsyncSession) -> list[dict[str, Any]]:
     items = []
     for r in result:
         d = dict(r._mapping)
+        is_builtin = oauth.is_builtin_client_id(str(d["client_id"]))
         items.append(
             {
                 "clientId": d["client_id"],
@@ -96,8 +98,8 @@ async def _rows(db: AsyncSession) -> list[dict[str, Any]]:
                 "scopes": [s for s in str(d.get("scopes") or "").split(",") if s],
                 "enabled": bool(int(d.get("enabled") or 0)),
                 "createdAt": str(d.get("createdAt") or ""),
-                "source": "db",
-                "editable": True,
+                "source": "builtin" if is_builtin else "db",
+                "editable": not is_builtin,
             }
         )
     env = oauth._env_client()
@@ -191,9 +193,8 @@ async def update_client(
     db: AsyncSession = Depends(get_db),
 ) -> JSJSONResponse:
     target = str(client_id or "").strip()
-    env = oauth._env_client()
-    if env and env["id"] == target:
-        return _fail(400, "内置客户端由环境变量管理，不能在此修改")
+    if oauth.is_builtin_client_id(target):
+        return _fail(400, "内置客户端由服务端内置配置管理，不能在此修改")
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001
@@ -250,9 +251,8 @@ async def rotate_secret(
     db: AsyncSession = Depends(get_db),
 ) -> JSJSONResponse:
     target = str(client_id or "").strip()
-    env = oauth._env_client()
-    if env and env["id"] == target:
-        return _fail(400, "内置客户端由环境变量管理，不能在此轮换密钥")
+    if oauth.is_builtin_client_id(target):
+        return _fail(400, "内置客户端由服务端内置配置管理，不能在此轮换密钥")
     new_secret = secrets.token_urlsafe(32)
     result = await db.execute(
         text("UPDATE `oauth2_clients` SET `secret_hash` = :h WHERE client_id = :i"),
@@ -273,9 +273,8 @@ async def delete_client(
     db: AsyncSession = Depends(get_db),
 ) -> JSJSONResponse:
     target = str(client_id or "").strip()
-    env = oauth._env_client()
-    if env and env["id"] == target:
-        return _fail(400, "内置客户端由环境变量管理，不能删除")
+    if oauth.is_builtin_client_id(target):
+        return _fail(400, "内置客户端由服务端内置配置管理，不能删除")
     result = await db.execute(text("DELETE FROM `oauth2_clients` WHERE client_id = :i"), {"i": target})
     await db.commit()
     if result.rowcount == 0:

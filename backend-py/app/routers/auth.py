@@ -232,8 +232,8 @@ async def register(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
     register_fp = get_device_fp(request)
     register_ip = get_client_ip(request)
 
-    # 设备指纹黑名单
-    if register_fp and await is_device_banned(register_fp):
+    # 设备指纹黑名单（F-03：空指纹也按 IP/cid 标记兜底，不再直接跳过）
+    if await is_device_banned(register_fp, ip=register_ip, cid=str(cid or "").strip()):
         return fail(403, "该设备已被封禁，无法注册新账号", code="DEVICE_BANNED")
     # 同一设备/网络只能注册一次（数据库持久化）
     if register_fp:
@@ -345,7 +345,8 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
     except Exception as exc:  # noqa: BLE001
         log.warning("[auth] 2FA 字段初始化失败: %s", exc)
 
-    if device_fp and await is_device_banned(device_fp):
+    # F-03：空指纹不能再当作未封禁——无指纹时仍按 ip 标记/账号历史设备查库。
+    if await is_device_banned(device_fp, ip=ip):
         try:
             await users.insert_login_log(
                 db,
@@ -395,8 +396,25 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
         )
         return fail(401, "CID 或密码错误")
 
-    await clear_login_failures(db, cid)
+    # 安全（F-03）：密码正确后做账号级兜底——省略/更换 X-Device-Fp 仍按账号历史设备/标记拦截。
+    if await is_device_banned(device_fp, ip=ip, cid=str(user.get("cid") or cid)):
+        try:
+            await _safe_login_log(
+                db, str(user.get("cid") or cid), ip, user_agent, device_fp, False, "device_banned"
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        await audit_log.write(
+            db,
+            "login_banned_device",
+            "登录被拒绝：账号关联设备已被封禁",
+            str(cid or "unknown"),
+            target_type="device",
+        )
+        return fail(403, "该设备已被封禁，请联系管理员", code="DEVICE_BANNED")
 
+    # 安全（F-05）：有 2FA 的账号在二级验证通过前不清空失败计数（否则猜 TOTP 失败会被
+    # 重新登录成功时的 clear 抹掉，账号锁定形同虚设）；无 2FA 的账号在下方成功分支清空。
     # 二级验证：密码正确后不签发 access token，只发 5 分钟临时挑战令牌。
     # 动态码验证通过后才在 /auth/2fa/login-verify 中换取正式 JWT。
     if int(user.get("two_factor_enabled") or 0):
@@ -422,6 +440,9 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
                 },
             }
         )
+
+    # 非 2FA 账号：密码校验通过即清空失败计数（2FA 账号在 login-verify 成功时清空）
+    await clear_login_failures(db, cid)
 
     # 同步 FSD 密码哈希（兼容老用户）
     if not user.get("fsdPasswordHash") or len(str(user.get("fsdPasswordHash"))) != 64:
@@ -532,7 +553,7 @@ async def login_verify(request: Request, db: AsyncSession = Depends(get_db)) -> 
     )
     if lock_msg:
         return fail(429, lock_msg)
-    if device_fp and await is_device_banned(device_fp):
+    if await is_device_banned(device_fp, ip=ip, cid=str(user.get("cid") or cid)):
         return fail(403, "设备已被封禁", code="DEVICE_BANNED")
 
     try:
@@ -680,14 +701,35 @@ async def two_factor_login_verify(
         return fail(500, "登录失败，请稍后重试")
     if not user or not int(user.get("two_factor_enabled") or 0):
         return fail(400, "二级验证未开启")
+    # 安全（F-03）：2FA 登录校验同样执行设备/账号封禁兜底。
+    if await is_device_banned(
+        get_device_fp(request), ip=get_client_ip(request), cid=str(user.get("cid") or cid)
+    ):
+        return fail(403, "该设备已被封禁，请联系管理员", code="DEVICE_BANNED")
+    ip = get_client_ip(request)
+    # 安全（F-05）：2FA 校验纳入 (cid, ip) 失败锁定（只锁该来源 IP→账号组合，不锁死管理员本人）。
+    # 这里不因 rating>=11 豁免，避免「已获知密码但缺 TOTP」时管理员入口没有任何锁定。
+    lock_msg = await check_login_lock(db, cid, ip, 0)
+    if lock_msg:
+        return fail(429, lock_msg)
+    # 每个挑战最多尝试 5 次（共享存储计数，多 worker 一致）；超限立即作废挑战。
+    fail_key = f"2fa-challenge-fail:{str(decoded.get('jti') or '')}"
+    try:
+        from app.services import rate_limit_store
+
+        attempts, _left = await rate_limit_store.increment(fail_key, twofa.CHALLENGE_TTL_SECONDS)
+        if attempts > 5:
+            twofa.consume_challenge(decoded)
+            return fail(429, "验证失败次数过多，请重新登录")
+    except Exception:  # noqa: BLE001 - 与现有速率限制一致：存储故障时 fail-open
+        pass
     secret = twofa.decrypt_secret(user.get("two_factor_secret"))
     if not twofa.verify_totp(secret, code):
-        await record_login_failure(db, cid, get_client_ip(request))
+        await record_login_failure(db, cid, ip)
         return fail(400, "动态验证码错误")
     twofa.consume_challenge(decoded)
     try:
         await clear_login_failures(db, cid)
-        ip = get_client_ip(request)
         await _clear_login_limiter(ip)
         await _safe_login_log(
             db, cid, ip, get_user_agent(request), get_device_fp(request), True, ""
@@ -840,7 +882,7 @@ async def passkey_login_verify(
         return fail(400, "Passkey 登录参数不完整")
     ip = get_client_ip(request)
     device_fp = get_device_fp(request)
-    if device_fp and await is_device_banned(device_fp):
+    if await is_device_banned(device_fp, ip=ip):
         return fail(403, "该设备已被封禁，请联系管理员", code="DEVICE_BANNED")
     try:
         actual_cid = await wa.verify_login(db, cid, credential, challenge_token)
@@ -854,6 +896,9 @@ async def passkey_login_verify(
     user = await users.find_user_with_credentials(db, actual_cid)
     if not user:
         return fail(401, "Passkey 登录失败")
+    # 安全（F-03）：Passkey 验证成功后按账号历史设备/标记再做一次兜底检查。
+    if await is_device_banned(device_fp, ip=ip, cid=str(actual_cid)):
+        return fail(403, "该设备已被封禁，请联系管理员", code="DEVICE_BANNED")
     lock_msg = await check_login_lock(db, actual_cid, ip, int(user.get("rating") or 0))
     if lock_msg:
         return fail(429, lock_msg)

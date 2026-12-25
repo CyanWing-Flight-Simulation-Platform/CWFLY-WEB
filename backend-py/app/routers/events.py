@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.deps import CurrentUser, get_current_user, require_permission
+from app.deps import CurrentUser, get_current_user, get_verified_user, require_permission
 from app.services import events_service as ev
 from app.utils.json_compat import JSJSONResponse
 from app.utils.security import string_to_perms
@@ -158,7 +158,7 @@ async def update_event(
 async def cancel_registration(
     reg_id: str,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
 ) -> JSJSONResponse:
     try:
         parsed_id = _number_param(reg_id)
@@ -318,7 +318,7 @@ async def join_event(
     event_id: str,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
 ) -> JSJSONResponse:
     try:
         parsed_id = _number_param(event_id)

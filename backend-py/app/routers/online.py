@@ -18,9 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.config import settings
-from app.deps import AuthFailure, CurrentUser, get_current_user, require_admin_access
-from app.services import fsd_console
+from app.deps import (
+    AuthFailure,
+    CurrentUser,
+    get_current_user,
+    get_verified_user,
+    require_admin_access,
+)
+from app.services import fsd_console, rate_limit_store
 from app.utils.json_compat import JSJSONResponse
+from app.utils.security import has_permission
 
 log = logging.getLogger("cwfly.online")
 
@@ -250,7 +257,7 @@ async def snapshot(
 @router.post("/message")
 async def message(
     request: Request,
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     try:
@@ -263,13 +270,21 @@ async def message(
         return _fail(400, "呼号与内容不能为空")
     if len(text_value) > 300:
         return _fail(400, "消息长度不能超过 300 字")
-    # 只有机组本人、管制或管理员能给在线客户端发游戏内消息
+    # 安全（F-06）：仅本人呼号，或具备 online / controller 权限（rating>=11 自动全权限）。
+    # 不再以 rating>=5 放行任意呼号，也不把「有 user 权限 / rating>=8」当成在线管理权限。
     me = await _own_callsigns(db, str(current.cid))
-    perms = {item.strip() for item in str(current.permissions or "").split(",") if item.strip()}
-    is_admin = "user" in perms or int(current.rating or 0) >= 8
-    if callsign not in me and not is_admin and int(current.rating or 0) < 5:
+    identity = {"rating": current.rating, "permissions": current.permissions}
+    can_manage = has_permission(identity, "online") or has_permission(identity, "controller")
+    if callsign not in me and not can_manage:
         log.info("[online] 越权消息尝试 cid=%s cs=%s", current.cid, callsign)
         return _fail(403, "只有本人、管制或管理员可以发送游戏内消息")
+    # 独立频控（共享存储，按用户）：每 60 秒最多 20 条；存储故障时沿用现有 fail-open 行为。
+    try:
+        hits, _left = await rate_limit_store.increment(f"online-message:{current.cid}", 60)
+        if hits > 20:
+            return _fail(429, "消息发送过于频繁，请稍后再试")
+    except Exception:  # noqa: BLE001
+        pass
     try:
         await fsd_console.say(callsign, text_value)
     except fsd_console.FsdConsoleError as exc:

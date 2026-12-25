@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.deps import CurrentUser, get_current_user
+from app.deps import CurrentUser, get_current_user, get_verified_user
 from app.services import training_service as ts
 from app.utils.json_compat import JSJSONResponse
 
@@ -181,7 +181,7 @@ async def get_exam(
     exam_id: str,
     includeAnswers: str = "",
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
 ) -> JSJSONResponse:
     """考试详情（Node L41）。
 

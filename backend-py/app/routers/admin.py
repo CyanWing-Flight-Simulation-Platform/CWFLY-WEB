@@ -347,6 +347,31 @@ def _maybe_int(value: Any) -> Optional[int]:
         return None
 
 
+# 安全（F-02）：写入 rating / fsdLevel 时必须是「真正的整数」且落在允许集合内。
+# 不能用 _maybe_int 的 int(float(str(x)))：JSON 10.9 会被截断成 10 通过校验，
+# 而 MySQL 写入 INT 列时按四舍五入存成 11 → 绕过「仅超管可任命管理员」。
+ALLOWED_RATINGS: frozenset[int] = frozenset(RATING_NAME)
+ALLOWED_FSD_LEVELS: frozenset[int] = frozenset(FSD_NAME)
+
+
+def _validate_rating_value(value: Any) -> int:
+    """严格 rating 校验：只接受 int（拒绝 bool/float/str），且必须是允许的角色值。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("rating 必须为整数")
+    if value not in ALLOWED_RATINGS:
+        raise ValueError("rating 取值不在允许范围")
+    return value
+
+
+def _validate_fsd_level_value(value: Any) -> int:
+    """严格 fsdLevel 校验：只接受 int（拒绝 bool/float/str），范围 0-12。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("fsdLevel 必须为整数")
+    if value not in ALLOWED_FSD_LEVELS:
+        raise ValueError("fsdLevel 取值不在允许范围")
+    return value
+
+
 def _rating_name(value: Any) -> str:
     key = _maybe_int(value)
     if key is not None and key in RATING_NAME:
@@ -502,10 +527,26 @@ async def update_user(
         return _fail(404, "not found")
     old_user = _row(old_row)
 
+    # 安全（F-02）：先严格校验/规范化，再让「权限判断」与「写库」使用同一个值。
+    rating_value: Optional[int] = None
+    fsd_value: Optional[int] = None
+    if rating is not None:
+        try:
+            rating_value = _validate_rating_value(rating)
+        except ValueError as exc:
+            return _fail(400, str(exc))
+    if fsd_level is not None:
+        try:
+            fsd_value = _validate_fsd_level_value(fsd_level)
+        except ValueError as exc:
+            return _fail(400, str(exc))
+
     new_permissions = _perms_to_string(permissions) if permissions is not None else None
     # 非超管权限保护
     if me_rating < 12:
-        target_rating = _maybe_int(rating) if rating is not None else _maybe_int(old_user.get("rating"))
+        target_rating = (
+            rating_value if rating_value is not None else _maybe_int(old_user.get("rating"))
+        )
         if target_rating is not None and target_rating >= 11:
             return _fail(403, "您没有权限将用户提升至管理员或超级管理员")
         old_rating = _maybe_int(old_user.get("rating")) or 0
@@ -515,12 +556,12 @@ async def update_user(
     updates: dict[str, Any] = {}
     if username is not None:
         updates["username"] = username
-    if rating is not None:
-        updates["rating"] = rating
+    if rating_value is not None:
+        updates["rating"] = rating_value
     if permissions is not None:
         updates["permissions"] = new_permissions
-    if fsd_level is not None:
-        updates["fsdLevel"] = fsd_level
+    if fsd_value is not None:
+        updates["fsdLevel"] = fsd_value
 
     password_set = password is not None and password != ""
     if password_set:
@@ -554,13 +595,19 @@ async def update_user(
     old_email = old_user.get("email") or ""
     if old_email:
         changes: list[str] = []
-        if rating is not None and old_user.get("rating") != rating:
+        if rating_value is not None and old_user.get("rating") != rating_value:
             changes.append(
-                "角色：" + _rating_name(old_user.get("rating")) + " -> " + _rating_name(rating)
+                "角色："
+                + _rating_name(old_user.get("rating"))
+                + " -> "
+                + _rating_name(rating_value)
             )
-        if fsd_level is not None and old_user.get("fsdLevel") != fsd_level:
+        if fsd_value is not None and old_user.get("fsdLevel") != fsd_value:
             changes.append(
-                "管制等级：" + _fsd_name(old_user.get("fsdLevel")) + " -> " + _fsd_name(fsd_level)
+                "管制等级："
+                + _fsd_name(old_user.get("fsdLevel"))
+                + " -> "
+                + _fsd_name(fsd_value)
             )
         if permissions is not None and (old_user.get("permissions") or "") != (new_permissions or ""):
             changes.append("权限已更新")
@@ -645,6 +692,11 @@ async def delete_user(
         return _fail(404, "not found")
     await db.execute(text("DELETE FROM `User` WHERE `cid` = :cid"), {"cid": cid})
     await db.commit()
+    # 安全（F-04）：删除后立即推进 token_epoch，令该用户所有旧 access token 失效。
+    try:
+        token_state.bump_token_epoch(cid)
+    except Exception:  # noqa: BLE001
+        log.exception("[admin] 删除用户后 token_epoch 前移失败 cid=%s", cid)
     await _write_audit(
         db,
         "delete_user",
@@ -942,6 +994,11 @@ async def approve_deletion_request(
     if exists is not None:
         await db.execute(text("DELETE FROM `User` WHERE `cid` = :cid"), {"cid": target_cid})
         await db.commit()
+    # 安全（F-04）：无论用户行是否仍存在，审批通过后都推进 epoch（幂等），使旧 token 立即失效。
+    try:
+        token_state.bump_token_epoch(target_cid)
+    except Exception:  # noqa: BLE001
+        log.exception("[admin] 审批删除后 token_epoch 前移失败 cid=%s", target_cid)
 
     if record.get("action") == "delete_ban" and record.get("ips"):
         for raw in str(record.get("ips")).split(","):

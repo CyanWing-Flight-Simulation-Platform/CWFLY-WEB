@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import logging
 import re
 import time
@@ -25,8 +26,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.deps import CurrentUser, get_current_user
-from app.services import mailer
+from app.deps import CurrentUser, get_current_user, get_verified_user
+from app.middleware.rate_limit import Limit, rate_limiter
+from app.services import mailer, rate_limit_store
 from app.services import profile_store as ps
 from app.services import profile_uploads as pu
 from app.services import token_state
@@ -39,6 +41,13 @@ from app.utils.session_cookie import set_auth_cookies
 
 log = logging.getLogger("cwfly.profile")
 router = APIRouter(prefix="/profile", tags=["profile"])
+
+# 安全（F-07）：个人中心邮箱验证码的 IP 级限流（共享存储，多 worker 一致）。
+# 目标邮箱 60s 冷却 + 账号级 5 次/10 分钟尝试上限在 handler 内用 rate_limit_store 实现。
+_profile_send_limit = Limit("profile-send-verify", 15 * 60, 5, "验证码请求过于频繁，请稍后再试")
+profile_send_limiter = rate_limiter(_profile_send_limit)
+_profile_verify_limit = Limit("profile-verify-email", 15 * 60, 10, "请求过于频繁，请稍后再试")
+profile_verify_limiter = rate_limiter(_profile_verify_limit)
 
 MESSAGE_OPERATION_FAILED = "操作失败"
 # 背景图不再暴露可枚举的 /uploads 文件名；统一走鉴权读取接口
@@ -566,11 +575,11 @@ async def delete_bg_image(
 
 
 # ==================== POST /send-verify 发送邮箱验证码 ====================
-@router.post("/send-verify")
+@router.post("/send-verify", dependencies=[Depends(profile_send_limiter)])
 async def send_verify(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
 ) -> JSJSONResponse:
     try:
         body = await _read_json(request)
@@ -586,6 +595,18 @@ async def send_verify(
             # Node: email.toLowerCase() 抛错 → catch → 500「操作失败」
             return _fail(500, MESSAGE_OPERATION_FAILED)
 
+        # 安全（F-07）：按目标邮箱 60 秒冷却（共享存储，跨 worker），防止对任意邮箱反复轰炸。
+        email_key = (
+            "profile-send-verify-email:"
+            + hashlib.sha256(email.lower().encode("utf-8")).hexdigest()[:32]
+        )
+        try:
+            hits, left = await rate_limit_store.increment(email_key, 60)
+            if hits > 1:
+                return _fail(429, f"发送过于频繁，请 {max(int(left), 1)} 秒后重试")
+        except Exception:  # noqa: BLE001 - 与现有速率限制一致：存储故障时 fail-open
+            pass
+
         # 6 位随机验证码（crypto，不用 Math.random）
         code = mailer.generate_code()
         expires = dt.datetime.utcnow() + dt.timedelta(milliseconds=10 * 60 * 1000)
@@ -593,6 +614,11 @@ async def send_verify(
         # 安全（2026-10-25 审计 P2-3）：验证码与目标邮箱绑定存储
         # Node: resetCode = `${email.toLowerCase()}|${code}`
         await ps.store_reset_code(db, current.cid, f"{email.lower()}|{code}", expires)
+        try:
+            # 新验证码 = 重新给 5 次尝试额度（不再沿用旧码的失败计数）。
+            await rate_limit_store.reset_key(f"profile-verify-attempt:{current.cid}")
+        except Exception:  # noqa: BLE001
+            pass
 
         # 发送邮件放到后台任务：接口先返回，SMTP 延迟不再计入用户等待
         async def _mail_job() -> None:
@@ -610,11 +636,11 @@ async def send_verify(
 
 
 # ==================== POST /verify-email 校验并绑定邮箱 ====================
-@router.post("/verify-email")
+@router.post("/verify-email", dependencies=[Depends(profile_verify_limiter)])
 async def verify_email(
     request: Request,
     db: AsyncSession = Depends(get_db),
-    current: CurrentUser = Depends(get_current_user),
+    current: CurrentUser = Depends(get_verified_user),
 ) -> JSJSONResponse:
     try:
         body = await _read_json(request)
@@ -626,6 +652,15 @@ async def verify_email(
         user = await ps.get_reset_row(db, current.cid)
         if user is None:
             return _fail(404, "用户不存在")
+
+        # 安全（F-07）：账号级验证码尝试上限 5 次 / 10 分钟（共享存储，多 worker 一致）。
+        attempt_key = f"profile-verify-attempt:{current.cid}"
+        try:
+            attempts, _left = await rate_limit_store.increment(attempt_key, 10 * 60)
+            if attempts > 5:
+                return _fail(429, "验证码尝试次数过多，请稍后重试")
+        except Exception:  # noqa: BLE001 - 存储故障时 fail-open
+            pass
 
         if not isinstance(email, str):
             # Node: email.toLowerCase() 抛错 → catch → 500「操作失败」
@@ -658,6 +693,10 @@ async def verify_email(
             return _fail(400, second_factor_error)
 
         await ps.set_email_verified(db, current.cid, email)
+        try:
+            await rate_limit_store.reset_key(attempt_key)
+        except Exception:  # noqa: BLE001
+            pass
         return _ok(message="邮箱验证成功")
     except Exception as exc:  # noqa: BLE001
         log.error("[profile.py] %s", exc)

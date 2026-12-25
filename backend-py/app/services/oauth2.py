@@ -42,6 +42,12 @@ CLIENT_ICON_URLS: dict[str, str] = {
 }
 MERAK_ICON_URL = CLIENT_ICON_URLS["merak"]
 
+# 服务端保留的内置 OAuth 客户端（不可通过 admin API 改写 / 轮换 / 删除）。
+# - cwfly_link_desktop：CW-link 桌面端（公共客户端 + PKCE + 回环回调），
+#   现网登录依赖 token 响应里的 platform_token（见 may_issue_platform_token）。
+BUILTIN_CLIENT_IDS: frozenset[str] = frozenset({"cwfly_link_desktop"})
+BUILTIN_FIRST_PARTY_CLIENT_IDS: frozenset[str] = frozenset({"cwfly_link_desktop"})
+
 # scope -> 中文说明（同意页展示用）
 SCOPE_LABELS: dict[str, str] = {
     "profile": "基本资料（用户名、头像、CID、飞行等级）",
@@ -252,6 +258,43 @@ def _env_client() -> Optional[dict[str, Any]]:
     }
 
 
+def is_builtin_client_id(client_id: str | None) -> bool:
+    """是否是服务端内置客户端（env 内置，或保留的内置 DB 客户端 ID）。"""
+    target = str(client_id or "").strip()
+    if not target:
+        return False
+    env = _env_client()
+    if env and env["id"] == target:
+        return True
+    return target in BUILTIN_CLIENT_IDS
+
+
+def is_first_party_client(client_id: str | None) -> bool:
+    """是否允许按 first-party 处理：只认服务端白名单，不信任 DB 的 firstParty 列。"""
+    target = str(client_id or "").strip()
+    if not target:
+        return False
+    env = _env_client()
+    if env and env["id"] == target:
+        return bool(env.get("firstParty"))
+    return target in BUILTIN_FIRST_PARTY_CLIENT_IDS
+
+
+def may_issue_platform_token(client: dict[str, Any] | None) -> bool:
+    """是否可向该客户端换发平台会话 JWT（platform_token）——F-01 兼容方案。
+
+    CW-link 桌面端（1.0.3）现网登录依赖 token 响应的 platform_token；为避免破坏
+    正常登录，仅保留「服务端内置、admin API 不可改写」的 first-party 公共客户端
+    可以换发。其他任何 DB 客户端（即使 firstParty 列被写成 1）一律拒绝。
+    """
+    if not client or not client.get("enabled", True):
+        return False
+    cid = str(client.get("id") or "").strip()
+    if cid not in BUILTIN_FIRST_PARTY_CLIENT_IDS:
+        return False
+    return bool(client.get("isPublic")) and is_first_party_client(cid)
+
+
 async def get_client(db: "AsyncSession", client_id: str) -> Optional[dict[str, Any]]:
     """按 client_id 取客户端：环境变量内置客户端优先，其次数据库注册表。"""
     target = (client_id or "").strip()
@@ -290,7 +333,10 @@ async def get_client(db: "AsyncSession", client_id: str) -> Optional[dict[str, A
         ],
         "enabled": bool(int(d.get("enabled") or 0)),
         "isPublic": bool(int(d.get("isPublic") or 0)),
-        "firstParty": bool(int(d.get("firstParty") or 0)),
+        # 只有服务端白名单内的内置客户端才可能被视为 first-party；
+        # DB 的 firstParty 列不作为授权依据（防普通管理员/脏数据自封）。
+        "firstParty": bool(int(d.get("firstParty") or 0))
+        and target in BUILTIN_FIRST_PARTY_CLIENT_IDS,
         "source": "db",
     }
 
@@ -853,6 +899,8 @@ async def user_profile(db: AsyncSession, cid: str, scope: str) -> Optional[dict[
 
 __all__ = [
     "APPROVAL_TTL_SECONDS",
+    "BUILTIN_CLIENT_IDS",
+    "BUILTIN_FIRST_PARTY_CLIENT_IDS",
     "SCOPE_LABELS",
     "b64url_decode",
     "b64url_encode",
@@ -862,10 +910,13 @@ __all__ = [
     "consume_code",
     "ensure_schema",
     "is_configured",
+    "is_builtin_client_id",
+    "is_first_party_client",
     "issue_code",
     "issue_token",
     "list_authorized_apps",
     "load_access_token",
+    "may_issue_platform_token",
     "parse_scope",
     "redirect_uri_allowed",
     "refresh_token",

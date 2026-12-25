@@ -120,14 +120,62 @@ async def collect_user_device_fps(cid: Any) -> list[str]:
     return fps
 
 
+async def collect_user_ips(cid: Any) -> list[str]:
+    """收集一个账号关联的主要来源 IP（注册 IP + 最近登录 IP），用于封禁兜底。"""
+    uid = str(cid or "").strip()
+    if not uid:
+        return []
+    ips: list[str] = []
+    seen: set[str] = set()
+
+    def _add(value: Any) -> None:
+        item = str(value or "").strip()
+        if item and item not in seen:
+            seen.add(item)
+            ips.append(item)
+
+    async with SessionLocal() as db:
+        row = (
+            await db.execute(text("SELECT `registerIp` FROM `User` WHERE `cid` = :cid"), {"cid": uid})
+        ).first()
+        if row is not None:
+            _add(row._mapping.get("registerIp"))
+        logs = (
+            await db.execute(
+                text(
+                    "SELECT `ip` FROM `LoginLog` WHERE `userId` = :cid "
+                    "ORDER BY `id` DESC LIMIT 200"
+                ),
+                {"cid": uid},
+            )
+        ).all()
+        for item in logs:
+            _add(item._mapping.get("ip"))
+    return ips
+
+
 async def ban_user_devices(cid: Any, reason: str = "", banned_by: str = "system") -> list[str]:
-    """封禁用户全部设备指纹，返回实际封禁的指纹列表。"""
+    """封禁用户全部设备指纹，返回实际封禁的指纹列表。
+
+    安全（F-03）：除设备指纹外，同时写入账号标记 ``cid:<cid>`` 与主要来源 IP 标记
+    ``ip:<ip>``（DeviceBan.fp 列），使「省略/更换 X-Device-Fp」无法绕过账号/来源封禁。
+    标记不包含在返回值 ``bannedFps`` 中（保持调用方语义：返回的是真实设备指纹）。
+    """
     banned: list[str] = []
     for fp in await collect_user_device_fps(cid):
         try:
             await ban_device_fp(fp, reason, banned_by)
             banned.append(fp)
         except Exception:  # noqa: BLE001 - 单条失败不影响其余（对齐 Node）
+            continue
+    uid = str(cid or "").strip()
+    markers: list[str] = [f"cid:{uid}"] if uid else []
+    for ip in await collect_user_ips(cid):
+        markers.append(f"ip:{ip}")
+    for marker in markers:
+        try:
+            await ban_device_fp(marker, reason, banned_by)
+        except Exception:  # noqa: BLE001
             continue
     return banned
 
@@ -142,5 +190,6 @@ __all__ = [
     "is_fp_banned",
     "ban_device_fp",
     "collect_user_device_fps",
+    "collect_user_ips",
     "ban_user_devices",
 ]
