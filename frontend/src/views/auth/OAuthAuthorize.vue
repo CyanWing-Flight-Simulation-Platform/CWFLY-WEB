@@ -40,6 +40,8 @@
       :user-name="accountName"
       :cid="accountCid"
       :scopes="consentScopes"
+      :redirect-uri="getRedirectUri()"
+      :platform-access="true"
       @approve="grant"
       @deny="cancel"
       @close="cancel"

@@ -21,6 +21,10 @@ const props = defineProps({
   cid: { type: [String, Number], default: '' },
   /** 请求读取的字段 */
   scopes: { type: Array, default: () => [] },
+  /** 后端返回的实际回调地址（旧版后端缺省时为空字符串） */
+  redirectUri: { type: String, default: '' },
+  /** 该应用是否将获得完整平台登录态：true=完整会话，false=仅资料读取，null=未知（旧版后端） */
+  platformAccess: { type: Boolean, default: null },
   /** 被访问的产品名 */
   productName: { type: String, default: 'CWFLY' },
   /** 提交中：禁用两个按钮 */
@@ -48,6 +52,23 @@ const permRows = computed(() =>
 const accountLine = computed(() => {
   const name = props.userName || (props.cid ? `CID ${props.cid}` : '')
   return props.cid ? `${name} (${props.cid})` : name
+})
+
+const redirectUriText = computed(() => {
+  const raw = props.redirectUri
+  return typeof raw === 'string' ? raw.trim() : ''
+})
+
+/**
+ * 只有明确的布尔值才视为已确认：
+ *   full    → 应用将获得完整平台登录态，必须强警告
+ *   limited → 仅可读取上方列出的资料
+ *   unknown → 旧后端未返回该字段，按“可能拥有完整权限”保守提示，绝不能误称仅读取
+ */
+const platformAccessState = computed(() => {
+  if (props.platformAccess === true) return 'full'
+  if (props.platformAccess === false) return 'limited'
+  return 'unknown'
 })
 
 function lockScroll() {
@@ -140,13 +161,21 @@ onBeforeUnmount(unlockScroll)
           role="dialog"
           aria-modal="true"
           aria-labelledby="oc-title"
-          aria-describedby="oc-desc"
+          aria-describedby="oc-desc oc-callback oc-access"
           tabindex="-1"
         >
           <h2 id="oc-title" class="oc-title">{{ appName }}</h2>
           <p id="oc-desc" class="oc-subtitle">
             正在请求访问您的 {{ productName }} 账户<template v-if="appOrigin"> · {{ appOrigin }}</template>
           </p>
+
+          <div id="oc-callback" class="oc-callback">
+            <p class="oc-callback__label">授权后跳转的回调地址</p>
+            <p v-if="redirectUriText" class="oc-callback__uri">{{ redirectUriText }}</p>
+            <p v-else class="oc-callback__missing">
+              后端未返回回调地址，无法核对授权后的实际跳转目标，请谨慎授权。
+            </p>
+          </div>
 
           <ul class="oc-perms">
             <li v-for="row in permRows" :key="row.label" class="oc-perm">
@@ -159,8 +188,30 @@ onBeforeUnmount(unlockScroll)
             </li>
           </ul>
 
-          <p class="oc-warn">
-            授权后，该应用可在有效期内持续读取上述字段。请仅对您信任的应用授权；若非本人操作，请选择拒绝。
+          <div
+            v-if="platformAccessState === 'full'"
+            id="oc-access"
+            class="oc-alert oc-alert--danger"
+            role="alert"
+          >
+            <p class="oc-alert__title">该应用将获得完整平台登录态（等同当前登录，可调用你的全部平台 API）</p>
+            <p class="oc-alert__text">
+              授权后，该应用可直接调用你的全部平台 API，而不仅是读取上方列出的资料。请仅在你完全信任该应用时授权；若非本人操作，请选择拒绝。
+            </p>
+          </div>
+          <div
+            v-else-if="platformAccessState === 'unknown'"
+            id="oc-access"
+            class="oc-alert oc-alert--danger"
+            role="alert"
+          >
+            <p class="oc-alert__title">无法确认该应用的平台访问范围</p>
+            <p class="oc-alert__text">
+              后端未返回 platformAccess 字段。该应用可能获得完整平台登录态（等同当前登录，可调用你的全部平台 API），请按最高权限谨慎授权；若非本人操作，请选择拒绝。
+            </p>
+          </div>
+          <p v-else id="oc-access" class="oc-warn">
+            该应用仅可读取上方列出的资料，不会获得你的完整平台登录态。授权后，该应用可在有效期内持续读取上述字段。请仅对您信任的应用授权；若非本人操作，请选择拒绝。
           </p>
 
           <p class="oc-account">当前授权账户：{{ accountLine }}</p>
@@ -203,6 +254,11 @@ onBeforeUnmount(unlockScroll)
   --oc-label: #71717a;
   --oc-value: #18181b;
   --oc-warn-text: #3f3f46;
+  --oc-alert-bg: rgba(180, 35, 24, 0.06);
+  --oc-alert-border: rgba(180, 35, 24, 0.34);
+  --oc-alert-title: #8a1c14;
+  --oc-alert-text: #4b2523;
+  --oc-callback-bg: rgba(15, 23, 42, 0.04);
   --oc-account: #71717a;
   --oc-rule: rgba(245, 158, 11, 0.55);
   --oc-primary-bg: #18181b;
@@ -227,6 +283,11 @@ html[data-theme='dark'] .oc-card {
   --oc-label: #71717a;
   --oc-value: #ffffff;
   --oc-warn-text: #a1a1aa;
+  --oc-alert-bg: rgba(255, 107, 107, 0.12);
+  --oc-alert-border: rgba(255, 138, 128, 0.45);
+  --oc-alert-title: #ffd0cc;
+  --oc-alert-text: #f3d4d1;
+  --oc-callback-bg: rgba(255, 255, 255, 0.05);
   --oc-account: #71717a;
   --oc-rule: rgba(245, 158, 11, 0.5);
   --oc-primary-bg: #ffffff;
@@ -285,6 +346,39 @@ html[data-theme='dark'] .oc-card {
   word-break: break-word;
 }
 
+/* 真实回调地址：完整展示，长地址安全换行 */
+.oc-callback {
+  margin: 0 0 24px;
+}
+.oc-callback__label {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--oc-label);
+}
+.oc-callback__uri {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--oc-card-border);
+  border-radius: 10px;
+  background: var(--oc-callback-bg);
+  color: var(--oc-value);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.oc-callback__missing {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--oc-alert-border);
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--oc-alert-title);
+}
+
 /* 权限列表：两列纯文字 */
 .oc-perms {
   margin: 0;
@@ -316,6 +410,31 @@ html[data-theme='dark'] .oc-card {
   font-size: 12px;
   line-height: 1.8;
   color: var(--oc-warn-text);
+}
+
+/* 完整平台登录态强警告：浅色底 + 细边，无装饰动效 */
+.oc-alert {
+  margin: 24px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--oc-alert-border);
+  border-left: 3px solid var(--oc-alert-border);
+  border-radius: 10px;
+  background: var(--oc-alert-bg);
+}
+.oc-alert__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.65;
+  color: var(--oc-alert-title);
+  overflow-wrap: anywhere;
+}
+.oc-alert__text {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--oc-alert-text);
+  overflow-wrap: anywhere;
 }
 
 /* 当前账户 */

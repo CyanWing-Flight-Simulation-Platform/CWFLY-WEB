@@ -17,19 +17,19 @@
       </div>
       <div v-if="!items.length" class="oc-empty">还没有客户端</div>
       <div v-for="c in items" :key="c.clientId" class="oc-row">
-        <span class="oc-name">{{ c.name || '-' }}<em v-if="c.source === 'env'" class="oc-tag">内置</em></span>
+        <span class="oc-name">{{ c.name || '-' }}<em v-if="isBuiltinClient(c)" class="oc-tag">内置</em></span>
         <span class="oc-mono">{{ c.clientId }}</span>
         <span class="oc-uris">{{ c.redirectUris.join('\n') }}</span>
         <span>{{ c.scopes.join(', ') }}</span>
         <span :class="c.enabled ? 'text-success' : 'text-muted'">{{ c.enabled ? '启用' : '停用' }}</span>
         <span class="oc-ops">
-          <template v-if="c.editable">
+          <template v-if="canManageClient(c)">
             <button class="btn btn-outline btn-xs" @click="openEdit(c)">编辑</button>
             <button class="btn btn-outline btn-xs" @click="rotate(c)">轮换密钥</button>
             <button class="btn btn-outline btn-xs" @click="toggle(c)">{{ c.enabled ? '停用' : '启用' }}</button>
             <button class="btn btn-danger btn-xs" @click="remove(c)">删除</button>
           </template>
-          <span v-else class="text-xs text-muted">环境变量管理</span>
+          <span v-else class="text-xs text-muted">{{ readOnlyLabel(c) }}</span>
         </span>
       </div>
     </div>
@@ -85,6 +85,20 @@ const dialogs = ref({ form: false, secret: false })
 const editing = ref(null)
 const form = ref({ name: '', homepage: '', redirectUris: '', scopes: ['profile', 'email', 'openid'] })
 const newSecret = ref({ clientId: '', clientSecret: '' })
+
+/** 内置客户端：环境变量注入（env）或服务端内置数据库记录（builtin），均只读 */
+function isBuiltinClient(c) {
+  return c?.source === 'env' || c?.source === 'builtin'
+}
+
+/** 仅后端明确允许编辑的非内置客户端才显示编辑/轮换/启停/删除操作 */
+function canManageClient(c) {
+  return Boolean(c?.editable) && !isBuiltinClient(c)
+}
+
+function readOnlyLabel(c) {
+  return c?.source === 'env' ? '环境变量管理' : '内置客户端，只读'
+}
 
 async function load() {
   err.value = ''

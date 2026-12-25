@@ -13,6 +13,8 @@
       :user-name="context.userName"
       :cid="context.cid"
       :scopes="context.scopes"
+      :redirect-uri="context.redirectUri"
+      :platform-access="context.platformAccess"
       :loading="submitting"
       @approve="decide('approve')"
       @deny="decide('deny')"
@@ -49,6 +51,8 @@ const context = reactive({
   userName: '',
   cid: '',
   scopes: [],
+  redirectUri: '',
+  platformAccess: null,
 })
 
 function goHome() {
@@ -92,6 +96,9 @@ onMounted(async () => {
     context.userName = data.userName || ''
     context.cid = data.cid || ''
     context.scopes = Array.isArray(data.scopes) ? data.scopes : []
+    // 旧版后端不返回这两个字段：redirectUri 保持空串、platformAccess 保持 null（弹窗做保守提示）
+    context.redirectUri = typeof data.redirectUri === 'string' ? data.redirectUri : ''
+    context.platformAccess = typeof data.platformAccess === 'boolean' ? data.platformAccess : null
     open.value = true
   } catch (e) {
     error.value = e?.response?.data?.error_description || '授权请求已过期，请回到第三方应用重新发起。'
