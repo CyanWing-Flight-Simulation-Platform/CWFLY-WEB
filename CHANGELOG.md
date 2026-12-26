@@ -6,6 +6,23 @@
 
 ---
 
+## 2026-12-27 — 产品增强 A–I（CWFLY-ADOPT-001）
+
+### 新增
+- **A 首连与规则入门**：`/start` 首页、`/api/onboarding/*`、8 题规则小测（80 分 / 10 分钟 / 1 小时 3 次）、题库版本与豁免；新账号首次 `/api/auth/fsd-token` 前门禁，老用户自动豁免。
+- **B 活动 2.0**：`/events-v2`、`/api/event-ops/*`：模板、生命周期、席位/资格校验、报名、自动到场、既有积分幂等、48h 申诉、飞行计划预填 + `cwlink2://` 深链；无 ACDM。
+- **C 自动时长与履历**：`/logbook`、`/api/sessions/*`；`growth_flight_sessions` 日聚合/榜单/异常管理；`SESSION_INGEST_TOKEN` 网关接入；FlightLog 新增 `sessionId/role/seat`，FSD 连接级 session 写入（CWFLY-FSD 同步发布）。
+- **D 统一资格与权限**：`access_engine` 19 Capability / 11 Qualification；`/api/me/access`、`/api/access/*`；shadow 报告脚本；生产 45 用户 + 1664 合成快照 × 26 guard = 44,434 项 `diff=0` 后切 `ACCESS_ENGINE_MODE=new`。
+- **E ATC 培养学院 MVP**：`/academy`、`/api/academy/*`；申请→面试→理论→模拟机→实习→双人放行→席位资格；R3 Go/No-Go 硬门禁（当前按内容/人力未达保持关闭）。
+- **F/G/H/I**：活动计划预填与 CWLink2 边界；`/trust` 版本化文档/脱敏名录/changelog/状态/申诉；`/api/public/v1` 只读 API、client release 发布通道、OIDC 窄 scope 目录；`/api/governance/*` 双人复核与回避、审计。
+- 运营后台 `/admin/growth`（按 `/me/access` capabilities 呈现 6 组能力面板）。
+
+### 测试 / 发布
+- backend pytest 434 passed；FSD pytest 54 passed；frontend vitest 246 passed；frontend build 成功。
+- 生产已发布：`cwfly-api-py` / `cwfly-worker-py` / `cwfly-fsd` 在线；新表 30 张、`FlightLog` 3 列；备份与实施记录见 `reports/competitor-research-20261226/03-implementation-report.md`。
+
+---
+
 ## [未发布] — 工程质量改造（进行中）
 
 > 拆分仓独立后的工程质量专项，覆盖前端架构、测试、性能与文档。以下条目在本文档写成时仍处于**未提交的工作区状态**，合入 `main` 后请移入对应日期段。

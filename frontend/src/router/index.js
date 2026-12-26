@@ -29,6 +29,11 @@ const routes = [
   { path: '/banned', name: 'Banned', meta: { title: '账号已封禁' }, component: () => import('@/views/err/Banned.vue') },
   { path: '/internet-banned', name: 'InternetBanned', meta: { title: '访问受限' }, component: () => import('@/views/err/Internet_Banned.vue') },
 
+  /* ========== 增长模块：公开页面（首连入门 / ATC 学院 / 信任中心） ========== */
+  { path: '/start', name: 'StartGuide', meta: { title: '首连入门' }, component: () => import('@/views/growth/StartGuide.vue') },
+  { path: '/academy', name: 'Academy', meta: { title: 'ATC 学院' }, component: () => import('@/views/growth/Academy.vue') },
+  { path: '/trust', name: 'TrustCenter', meta: { title: '信任中心' }, component: () => import('@/views/growth/Trust.vue') },
+
   /* ========== 主应用（登录后） ========== */
   {
     path: '/',
@@ -72,7 +77,10 @@ const routes = [
       { path: 'training/exam/:examId', name: 'TrainingExam', meta: { title: '在线考试' }, component: () => import('@/views/training/TrainingExam.vue') },
       { path: 'schedule', name: 'ControllerSchedule', meta: { title: '管制排班' }, component: () => import('@/views/schedule/ControllerSchedule.vue') },
       { path: 'my-applications', name: 'MyApplications', meta: { title: '我的申请' }, component: () => import('@/views/applications/MyApplications.vue') },
-      { path: 'my-registrations', name: 'MyRegistrations', meta: { title: '我的报名' }, component: () => import('@/views/registrations/MyRegistrations.vue') }
+      { path: 'my-registrations', name: 'MyRegistrations', meta: { title: '我的报名' }, component: () => import('@/views/registrations/MyRegistrations.vue') },
+      // 增长模块（登录后）：履历与活动 2.0
+      { path: 'logbook', name: 'Logbook', meta: { title: '我的履历' }, component: () => import('@/views/growth/Logbook.vue') },
+      { path: 'events-v2', name: 'EventsV2', meta: { title: '活动中心 2.0' }, component: () => import('@/views/growth/EventsV2.vue') }
     ]
   },
 
@@ -100,7 +108,9 @@ const routes = [
       { path: 'controllers', name: 'AdminControllers', meta: { title: '管制员管理', requiredPermission: 'controller' }, component: () => import('@/views/admin/Controllers.vue') },
       { path: 'config', name: 'AdminSystemConfig', meta: { title: '系统配置', requiredPermission: 'user', requiredRating: 12 }, component: () => import('@/views/admin/AdminSystemConfig.vue') },
       { path: 'points', name: 'AdminPoints', meta: { title: '积分商城管理', requiredPermission: 'user' }, component: () => import('@/views/admin/AdminPoints.vue') },
-      { path: 'deletion-approvals', name: 'AdminDeletionApprovals', meta: { title: '删除账户审批', requiredPermission: 'user', requiredRating: 12 }, component: () => import('@/views/admin/UserApprovals.vue') }
+      { path: 'deletion-approvals', name: 'AdminDeletionApprovals', meta: { title: '删除账户审批', requiredPermission: 'user', requiredRating: 12 }, component: () => import('@/views/admin/UserApprovals.vue') },
+      // 增长运营后台：页面按 /me/access capabilities 过滤可见能力；入口仍由守卫要求 rating >= 8
+      { path: 'growth', name: 'AdminGrowth', meta: { title: '增长运营' }, component: () => import('@/views/growth/AdminGrowth.vue') }
     ]
   }
 ]
@@ -141,7 +151,7 @@ function clearStaleAuthMarker() {
 
 router.beforeEach(async (to, from, next) => {
   // 公开页
-  const publicPages = ['/', '/about', '/meetings', '/controller-public', '/cookie-policy', '/privacy-policy', '/user-agreement', '/security', '/download', '/login', '/register', '/oauth/authorize', '/banned', '/internet-banned']
+  const publicPages = ['/', '/about', '/meetings', '/controller-public', '/cookie-policy', '/privacy-policy', '/user-agreement', '/security', '/download', '/login', '/register', '/oauth/authorize', '/banned', '/internet-banned', '/start', '/academy', '/trust']
 
   const loggedIn = localStorage.getItem('cw_auth') === '1'
   // 兼容 /download/ 这类尾斜杠访问；否则会误走受保护分支跳登录页。

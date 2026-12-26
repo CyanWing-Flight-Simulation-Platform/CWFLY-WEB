@@ -909,10 +909,305 @@ async def update_config(db: AsyncSession, updates: dict[str, Any]) -> dict[str, 
     return await get_config(db)
 
 
+# =====================================================================
+# 增长模块公开账本 API（只追加；不改变既有函数/表行为）
+# ---------------------------------------------------------------------
+# - award_points：幂等加分，写既有 point_transactions 账本 + UserPoint 余额；
+#   幂等键映射到 (userId, kind='event', reference=idempotency_key) 唯一键。
+# - adjust_points：治理调整，amount 可正可负，负向扣减要求余额充足（不允许为负）；
+#   写 kind='governance' 流水；ref_id 非空时同一引用幂等（重试不重复加减）。
+# =====================================================================
+AWARD_KIND = "event"
+ADJUST_KIND = "governance"
+MAX_POINT_ADJUST = 100000
+
+
+def normalize_points_amount(
+    value: Any,
+    *,
+    allow_negative: bool = False,
+    max_abs: int = MAX_POINT_ADJUST,
+) -> int:
+    """把积分数额归一化为整数（拒绝小数/布尔/非数字/越界）；纯函数便于单测。"""
+    if isinstance(value, bool):
+        raise ShopError("积分数额必须为整数")
+    if isinstance(value, float):
+        if not value.is_integer():
+            raise ShopError("积分数额必须为整数")
+        amount = int(value)
+    elif isinstance(value, int):
+        amount = value
+    else:
+        raw = str(value if value is not None else "").strip()
+        if not raw:
+            raise ShopError("积分数额必须为整数")
+        try:
+            amount = int(raw)
+        except (TypeError, ValueError):
+            raise ShopError("积分数额必须为整数")
+    if amount == 0:
+        raise ShopError("积分数额不能为 0")
+    if not allow_negative and amount < 0:
+        raise ShopError("积分数额不能为负数")
+    if abs(amount) > int(max_abs):
+        raise ShopError(f"积分数额绝对值不能超过 {int(max_abs)}")
+    return amount
+
+
+async def award_points(
+    db: AsyncSession,
+    cid: str,
+    amount: int,
+    reason: str,
+    idempotency_key: str,
+    created_by: str = "system",
+) -> dict[str, Any]:
+    """幂等发放积分到既有账本（UserPoint 余额 + point_transactions 流水）。
+
+    返回 ``{awarded, duplicate, balance, amount, cid, idempotencyKey, kind,
+    reference, reason, createdBy}``：
+    - ``awarded=True`` 表示本次确实入账；重复幂等键 → ``awarded=False, duplicate=True``，
+      余额不变；``balance`` 始终是最新余额。
+    自包含事务（与 redeem 一致：先 rollback 再 begin），调用方需在调用前 commit 自己的写入。
+    """
+    cid_text = str(cid or "").strip()
+    if not cid_text:
+        raise ShopError("缺少用户 CID")
+    if len(cid_text) > 191:
+        raise ShopError("用户 CID 过长")
+    amount_int = normalize_points_amount(amount)
+    if amount_int <= 0:
+        raise ShopError("发放积分必须大于 0")
+    key = str(idempotency_key or "").strip()
+    if not key:
+        raise ShopError("缺少幂等键")
+    if len(key) > 191:
+        raise ShopError("幂等键不能超过 191 个字符")
+    desc = (str(reason or "").strip() or "积分发放")[:500]
+    actor = str(created_by or "system")[:64]
+    base_reply: dict[str, Any] = {
+        "awarded": False,
+        "duplicate": True,
+        "balance": 0,
+        "amount": amount_int,
+        "cid": cid_text,
+        "idempotencyKey": key,
+        "kind": AWARD_KIND,
+        "reference": key,
+        "reason": desc,
+        "createdBy": actor,
+    }
+
+    await db.rollback()
+    async with db.begin():
+        existing = (
+            await db.execute(
+                text(
+                    "SELECT `id` FROM `point_transactions` WHERE `userId` = :uid "
+                    "AND `kind` = :kind AND `reference` = :ref LIMIT 1"
+                ),
+                {"uid": cid_text, "kind": AWARD_KIND, "ref": key},
+            )
+        ).first()
+        if existing is not None:
+            balrow = (
+                await db.execute(
+                    text("SELECT `points` FROM `UserPoint` WHERE `userId` = :uid LIMIT 1"),
+                    {"uid": cid_text},
+                )
+            ).first()
+            reply = dict(base_reply)
+            reply["balance"] = _int(balrow._mapping["points"]) if balrow is not None else 0
+            return reply
+
+        inserted = await db.execute(
+            text(
+                "INSERT IGNORE INTO `point_transactions` "
+                "(`userId`, `amount`, `balanceAfter`, `kind`, `reference`, `description`) "
+                "VALUES (:uid, :amount, 0, :kind, :ref, :desc)"
+            ),
+            {
+                "uid": cid_text,
+                "amount": amount_int,
+                "kind": AWARD_KIND,
+                "ref": key,
+                "desc": desc,
+            },
+        )
+        if int(inserted.rowcount or 0) != 1:
+            # 并发插入同一幂等键：唯一键已存在 → 不加分
+            balrow = (
+                await db.execute(
+                    text("SELECT `points` FROM `UserPoint` WHERE `userId` = :uid LIMIT 1"),
+                    {"uid": cid_text},
+                )
+            ).first()
+            reply = dict(base_reply)
+            reply["balance"] = _int(balrow._mapping["points"]) if balrow is not None else 0
+            return reply
+
+        await db.execute(
+            text(
+                "INSERT INTO `UserPoint` (`userId`, `points`, `exp`, `level`, `flights`, `hours`) "
+                "VALUES (:uid, :amount, 0, 1, 0, 0) "
+                "ON DUPLICATE KEY UPDATE `points` = `points` + :amount, `updatedAt` = NOW(3)"
+            ),
+            {"uid": cid_text, "amount": amount_int},
+        )
+        row = (
+            await db.execute(
+                text("SELECT `points` FROM `UserPoint` WHERE `userId` = :uid LIMIT 1"),
+                {"uid": cid_text},
+            )
+        ).first()
+        balance = _int(row._mapping["points"]) if row is not None else amount_int
+        await db.execute(
+            text(
+                "UPDATE `point_transactions` SET `balanceAfter` = :balance "
+                "WHERE `userId` = :uid AND `kind` = :kind AND `reference` = :ref"
+            ),
+            {"balance": balance, "uid": cid_text, "kind": AWARD_KIND, "ref": key},
+        )
+        reply = dict(base_reply)
+        reply["awarded"] = True
+        reply["duplicate"] = False
+        reply["balance"] = balance
+        return reply
+
+
+async def adjust_points(
+    db: AsyncSession,
+    cid: str,
+    amount: int,
+    reason: str,
+    operator: str,
+    ref_type: str = "governance",
+    ref_id: str = "",
+) -> dict[str, Any]:
+    """治理调整积分：amount 可正可负；余额不得为负；写 ``kind='governance'`` 流水。
+
+    - 返回 ``{adjusted, duplicate, balance, amount, cid, kind, reference, reason,
+      operator, balanceBefore}``；
+    - ``ref_id`` 非空时 reference = ``{ref_type}:{ref_id}``，同一用户重复调用幂等
+      （``adjusted=False, duplicate=True``）；``ref_id`` 为空则每次生成唯一流水引用；
+    - 扣减（amount<0）时以 ``SELECT ... FOR UPDATE`` 锁用户余额行并检查
+      ``balance + amount >= 0``，不足抛 ``ShopError('积分不足，无法扣减', 409)``。
+    """
+    cid_text = str(cid or "").strip()
+    if not cid_text:
+        raise ShopError("缺少用户 CID")
+    if len(cid_text) > 191:
+        raise ShopError("用户 CID 过长")
+    amount_int = normalize_points_amount(amount, allow_negative=True)
+    if amount_int == 0:
+        raise ShopError("调整积分不能为 0")
+    desc = (str(reason or "").strip() or "治理调整积分")[:500]
+    actor = str(operator or "system")[:64]
+    rtype = str(ref_type or "governance").strip()[:32] or "governance"
+    rid = str(ref_id or "").strip()
+    reference = f"{rtype}:{rid}" if rid else f"{rtype}:{uuid.uuid4().hex}"
+    if len(reference) > 191:
+        raise ShopError("调整流水引用不能超过 191 个字符")
+    dedupe = bool(rid)
+
+    await db.rollback()
+    async with db.begin():
+        if dedupe:
+            existing = (
+                await db.execute(
+                    text(
+                        "SELECT `id` FROM `point_transactions` WHERE `userId` = :uid "
+                        "AND `kind` = :kind AND `reference` = :ref LIMIT 1"
+                    ),
+                    {"uid": cid_text, "kind": ADJUST_KIND, "ref": reference},
+                )
+            ).first()
+            if existing is not None:
+                balrow = (
+                    await db.execute(
+                        text("SELECT `points` FROM `UserPoint` WHERE `userId` = :uid LIMIT 1"),
+                        {"uid": cid_text},
+                    )
+                ).first()
+                balance = _int(balrow._mapping["points"]) if balrow is not None else 0
+                return {
+                    "adjusted": False,
+                    "duplicate": True,
+                    "balance": balance,
+                    "amount": amount_int,
+                    "cid": cid_text,
+                    "kind": ADJUST_KIND,
+                    "reference": reference,
+                    "reason": desc,
+                    "operator": actor,
+                    "balanceBefore": balance,
+                }
+
+        point = (
+            await db.execute(
+                text("SELECT `points` FROM `UserPoint` WHERE `userId` = :uid FOR UPDATE"),
+                {"uid": cid_text},
+            )
+        ).first()
+        before = _int(point._mapping["points"]) if point is not None else 0
+        after = before + amount_int
+        if after < 0:
+            raise ShopError("积分不足，无法扣减", 409)
+        if point is None:
+            await db.execute(
+                text(
+                    "INSERT INTO `UserPoint` (`userId`, `points`, `exp`, `level`, `flights`, `hours`) "
+                    "VALUES (:uid, :after, 0, 1, 0, 0)"
+                ),
+                {"uid": cid_text, "after": after},
+            )
+        else:
+            await db.execute(
+                text(
+                    "UPDATE `UserPoint` SET `points` = :after, `updatedAt` = NOW(3) "
+                    "WHERE `userId` = :uid"
+                ),
+                {"uid": cid_text, "after": after},
+            )
+        await db.execute(
+            text(
+                "INSERT INTO `point_transactions` "
+                "(`userId`, `amount`, `balanceAfter`, `kind`, `reference`, `description`) "
+                "VALUES (:uid, :amount, :after, :kind, :ref, :desc)"
+            ),
+            {
+                "uid": cid_text,
+                "amount": amount_int,
+                "after": after,
+                "kind": ADJUST_KIND,
+                "ref": reference,
+                "desc": desc,
+            },
+        )
+        return {
+            "adjusted": True,
+            "duplicate": False,
+            "balance": after,
+            "amount": amount_int,
+            "cid": cid_text,
+            "kind": ADJUST_KIND,
+            "reference": reference,
+            "reason": desc,
+            "operator": actor,
+            "balanceBefore": before,
+        }
+
+
 __all__ = [
     "ShopError",
     "CONFIG_DEFAULTS",
     "ensure_schema",
+    "AWARD_KIND",
+    "ADJUST_KIND",
+    "MAX_POINT_ADJUST",
+    "normalize_points_amount",
+    "award_points",
+    "adjust_points",
     "get_config",
     "get_balance",
     "get_total_hours",

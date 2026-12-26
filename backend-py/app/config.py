@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     LOGIN_LOCK_WINDOW_MINUTES: int = 15
     LOGIN_LOCK_MAX_FAILS: int = 5
 
+    # ---- 产品增强：gateway session ingest / access shadow ----
+    SESSION_INGEST_TOKEN: str = ""
+    ACCESS_ENGINE_MODE: str = "shadow"  # shadow | new（legacy 由旧路径继续强制）
+
     # ---- 第三方 ----
     OPENAPI_KEY: str = ""
     FSD_WHAZZUP_FILE: str = ""
@@ -192,6 +196,8 @@ class Settings(BaseSettings):
     @property
     def oauth2_scopes(self) -> list[str]:
         items = (self.OAUTH2_SCOPES or "").replace(",", " ").split()
+        # H：只读窄 scope 只加入白名单；实际签发仍由客户端注册 scopes 与请求 scope 决定。
+        items += ["public:read", "logbook:read", "flightplans:read"]
         return list(dict.fromkeys(x.strip() for x in items if x.strip()))
 
     @property

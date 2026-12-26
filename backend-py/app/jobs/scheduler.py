@@ -574,6 +574,52 @@ async def _ip_visit_prune_loop() -> None:
 
 
 # =====================================================================
+# 7.5 产品增强：会话同步 + 活动自动结算（CWFLY-ADOPT-001 B/C）
+# =====================================================================
+ADOPTION_JOB_INTERVAL = 60.0
+
+
+async def run_adoption_jobs_once() -> Dict[str, Any]:
+    """同步 FlightLog 会话字段 → 重算日聚合；到期自动活动 → 自动到场/积分（幂等）。"""
+    out: Dict[str, Any] = {"sync": None, "settle": None}
+    try:
+        from app.services import flight_sessions
+
+        async with SessionLocal() as db:
+            out["sync"] = await flight_sessions.sync_from_flightlog(db)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[Adoption] FlightLog 会话同步失败: %s", exc)
+        out["sync"] = {"ok": False, "error": str(exc)[:200]}
+    try:
+        from app.services import event_ops_service
+
+        async with SessionLocal() as db:
+            out["settle"] = await event_ops_service.auto_settle_due_events(db)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[Adoption] 活动自动结算失败: %s", exc)
+        out["settle"] = {"ok": False, "error": str(exc)[:200]}
+    return out
+
+
+async def _adoption_loop() -> None:
+    await asyncio.sleep(15)
+    while True:
+        try:
+            result = await run_adoption_jobs_once()
+            sync = result.get("sync") or {}
+            settle = result.get("settle") or {}
+            if isinstance(sync, dict) and (sync.get("inserted") or sync.get("updated")):
+                log.info("[Adoption] 会话同步 inserted=%s updated=%s", sync.get("inserted"), sync.get("updated"))
+            if isinstance(settle, dict) and settle.get("settled"):
+                log.info("[Adoption] 自动结算 %s 个活动", settle.get("settled"))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("[Adoption] 定时任务异常: %s", exc)
+        await asyncio.sleep(ADOPTION_JOB_INTERVAL)
+
+
+# =====================================================================
 # 8. 启动/停止
 # =====================================================================
 async def warmup() -> None:
@@ -620,6 +666,7 @@ def start_jobs() -> None:
         ("cwfly.jobs.fsd_poll", _fsd_poll_loop()),
         ("cwfly.jobs.ip_ban_refresh", _ip_ban_refresh_loop()),
         ("cwfly.jobs.device_ban_refresh", _device_ban_refresh_loop()),
+        ("cwfly.jobs.adoption", _adoption_loop()),
     ]
     if IP_VISIT_RETENTION_DAYS > 0:
         plan.append(("cwfly.jobs.ip_visit_prune", _ip_visit_prune_loop()))
@@ -670,4 +717,6 @@ __all__ = [
     "clean_old_backups",
     "backup_device_fingerprints",
     "prune_ip_visits",
+    "run_adoption_jobs_once",
+    "ADOPTION_JOB_INTERVAL",
 ]

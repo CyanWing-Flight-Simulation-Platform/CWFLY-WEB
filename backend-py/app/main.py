@@ -91,6 +91,11 @@ async def lifespan(app: FastAPI):
                 await _ensure_direct_message(_dm_db)
         except Exception as _dm_exc:  # noqa: BLE001
             log.warning("[CWFLY] DirectMessage 表初始化失败: %s", _dm_exc)
+        # CWFLY-ADOPT-001：增长模块表（幂等；单模块失败只告警，不阻塞启动）
+        from app.services.access_engine import ensure_adoption_schemas as _ensure_adoption_schemas
+
+        _adoption_schema_result = await _ensure_adoption_schemas()
+        log.info("[CWFLY] adoption schema init: %s", _adoption_schema_result)
     except Exception as exc:  # noqa: BLE001
         log.warning("[CWFLY] 预热失败: %s", exc)
     # 预热：DB 连接池 + FIR 边界（消除每个 worker 的首请求冷启动）

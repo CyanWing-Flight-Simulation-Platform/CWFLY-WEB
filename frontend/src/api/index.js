@@ -413,3 +413,103 @@ export const ticketApi = {
   update: (id, data) => api.put(`/tickets/${id}`, data),
   delete: (id) => api.delete(`/tickets/${id}`)
 }
+
+/* ========== 增长模块（首连 / 履历 / 活动 2.0 / ATC 学院 / 信任中心 / 运营后台） ==========
+   说明：axios 响应拦截器已返回 response.data（形如 {success,data,message}），
+   页面用 dataOf() 取 data；错误时 catch(err) 的 message 即后端 message。
+   这里只做路由与参数拼接，不做业务判断。 */
+export const growthApi = {
+  // —— 首连与规则入门 ——
+  onboardingStatus: () => api.get('/onboarding/status'),
+  onboardingStart: () => api.post('/onboarding/attempts/start'),
+  onboardingSubmit: (id, answers) => api.post(`/onboarding/attempts/${id}/submit`, { answers }),
+  onboardingOverview: () => api.get('/onboarding/admin/overview'),
+  onboardingCreateVersion: (data) => api.post('/onboarding/admin/versions', data),
+  onboardingAddExemption: (data) => api.post('/onboarding/admin/exemptions', data),
+
+  // —— 会话与履历 ——
+  mySessions: () => api.get('/sessions/me'),
+  sessionsLeaderboard: (params) => api.get('/sessions/leaderboard', { params }),
+  sessionsAdminList: (params) => api.get('/sessions/admin/list', { params }),
+  sessionInvalidate: (id, reason) => api.post(`/sessions/admin/${id}/invalidate`, { reason }),
+  sessionRestore: (id) => api.post(`/sessions/admin/${id}/restore`),
+  sessionsRecompute: () => api.post('/sessions/recompute'),
+
+  // —— 活动 2.0 ——
+  events: (params) => api.get('/event-ops/events', { params }),
+  eventDetail: (id) => api.get(`/event-ops/events/${id}`),
+  eventMe: (id) => api.get(`/event-ops/events/${id}/me`),
+  eventJoin: (id, data) => api.post(`/event-ops/events/${id}/join`, data),
+  eventCancel: (id) => api.delete(`/event-ops/events/${id}/join`),
+  eventPrefill: (id) => api.post(`/event-ops/events/${id}/prefill`),
+  eventAppeal: (id, reason) => api.post(`/event-ops/events/${id}/appeals`, { reason }),
+  eventAppealsMy: () => api.get('/event-ops/appeals/my'),
+  eventAdminAppeals: (params) => api.get('/event-ops/admin/appeals', { params }),
+  eventResolveAppeal: (id, data) => api.post(`/event-ops/appeals/${id}/resolve`, data),
+  eventTemplates: () => api.get('/event-ops/templates'),
+  createEventTemplate: (data) => api.post('/event-ops/templates', data),
+  updateEventTemplate: (id, data) => api.put(`/event-ops/templates/${id}`, data),
+  deleteEventTemplate: (id) => api.delete(`/event-ops/templates/${id}`),
+  eventConfigure: (id, data) => api.post(`/event-ops/events/${id}/configure`, data),
+  eventSetStatus: (id, target) => api.post(`/event-ops/events/${id}/status`, { target }),
+  eventSettle: (id) => api.post(`/event-ops/events/${id}/settle`),
+  eventStats: (id) => api.get(`/event-ops/events/${id}/stats`),
+
+  // —— ATC 培养学院 ——
+  academyStatus: () => api.get('/academy/status'),
+  academyMe: () => api.get('/academy/me'),
+  academyApply: (data) => api.post('/academy/apply', data),
+  academyWithdraw: (id) => api.post(`/academy/applications/${id}/withdraw`),
+  academyTheoryStart: (id) => api.post(`/academy/applications/${id}/theory/start`),
+  academyTheorySubmit: (id, answers) => api.post(`/academy/applications/${id}/theory/submit`, { answers }),
+  academyBook: (id, data) => api.post(`/academy/applications/${id}/bookings`, data),
+  academyBookingsMy: () => api.get('/academy/bookings/my'),
+  academyCancelBooking: (id) => api.post(`/academy/bookings/${id}/cancel`),
+  academyAdminGate: () => api.get('/academy/admin/gate'),
+  academyAdminConfig: (data) => api.put('/academy/admin/config', data),
+  academyAdminQuestions: () => api.get('/academy/admin/theory/questions'),
+  academyCreateQuestion: (data) => api.post('/academy/admin/theory/questions', data),
+  academyUpdateQuestion: (id, data) => api.put(`/academy/admin/theory/questions/${id}`, data),
+  academyDeleteQuestion: (id) => api.delete(`/academy/admin/theory/questions/${id}`),
+  academyImportQuestions: (questions) => api.post('/academy/admin/theory/questions/import', { questions }),
+  academyAdminApplications: (params) => api.get('/academy/admin/applications', { params }),
+  academyAdminApplication: (id) => api.get(`/academy/admin/applications/${id}`),
+  academyInterview: (id, data) => api.post(`/academy/admin/applications/${id}/interview`, data),
+  academyCompleteBooking: (id, data) => api.post(`/academy/admin/bookings/${id}/complete`, data),
+  academyInternship: (id, data) => api.post(`/academy/admin/applications/${id}/internship`, data),
+  academyReleaseApprove: (id, data) => api.post(`/academy/admin/applications/${id}/release/approve`, data),
+
+  // —— 统一资格 / 治理 ——
+  myAccess: () => api.get('/me/access'),
+  adminQualifications: (params) => api.get('/access/admin/qualifications', { params }),
+  grantQualification: (data) => api.post('/access/admin/qualifications/grant', data),
+  revokeQualification: (data) => api.post('/access/admin/qualifications/revoke', data),
+  shadowReport: () => api.get('/access/admin/shadow-report'),
+  governanceRequests: (params) => api.get('/governance/requests', { params }),
+  approveGovernance: (id, note) => api.post(`/governance/requests/${id}/approve`, note ? { note } : {}),
+  rejectGovernance: (id, note) => api.post(`/governance/requests/${id}/reject`, { note }),
+
+  // —— 信任中心与发布 ——
+  trustDocs: (params) => api.get('/trust/docs', { params }),
+  trustDoc: (slug, params) => api.get(`/trust/docs/${encodeURIComponent(slug)}`, { params }),
+  trustChangelog: () => api.get('/trust/changelog'),
+  trustStatus: () => api.get('/trust/status'),
+  trustRoster: () => api.get('/trust/roster'),
+  trustAppeal: (data) => api.post('/trust/appeals', data),
+  trustAppealsMy: () => api.get('/trust/appeals/me'),
+  trustAdminDocs: () => api.get('/trust/admin/docs'),
+  trustCreateDoc: (data) => api.post('/trust/admin/docs', data),
+  trustCreateChangelog: (data) => api.post('/trust/admin/changelog', data),
+  trustUpdateStatus: (data) => api.put('/trust/admin/status', data),
+  trustCreateIncident: (data) => api.post('/trust/admin/incidents', data),
+  trustResolveIncident: (id) => api.post(`/trust/admin/incidents/${id}/resolve`),
+  trustAdminAppeals: (params) => api.get('/trust/admin/appeals', { params }),
+  trustResolveAppeal: (id, data) => api.post(`/trust/appeals/${id}/resolve`, data),
+
+  adminReleases: () => api.get('/open/admin/releases'),
+  createRelease: (data) => api.post('/open/admin/releases', data),
+  publishRelease: (id) => api.post(`/open/admin/releases/${id}/publish`),
+  unpublishRelease: (id) => api.post(`/open/admin/releases/${id}/unpublish`),
+  deleteRelease: (id) => api.delete(`/open/admin/releases/${id}`),
+  publicReleases: (params) => api.get('/public/v1/releases', { params })
+}

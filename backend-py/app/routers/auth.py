@@ -26,6 +26,7 @@ from app.middleware.rate_limit import (
 )
 from app.services import users
 from app.services import fsd_token as fsd_token_service
+from app.services import onboarding_service
 from app.services.device_ban import is_device_banned
 from app.services.login_challenge import (
     LoginChallengeUnavailable,
@@ -1095,6 +1096,11 @@ async def fsd_token(
         user = await users.find_user_public(db, current.cid)
         if not user:
             return fail(401, "账号不存在或已注销")
+        # 首连与规则入门门禁（CWFLY-ADOPT-001 A）：新账号首次领取 FSD Token 前
+        # 必须通过规则小测或持有管理员豁免；老账号（有 FlightLog/累计时长）自动豁免。
+        # 查询异常由外层 except 统一转为 503（fail-closed，不签发 Token）。
+        if not await onboarding_service.check_fsd_gate(db, str(current.cid)):
+            return fail(403, "请先完成首连规则入门", code="ONBOARDING_REQUIRED")
         # fsdLevel 是管制等级；普通机组为 0，也必须能拿到 Token（请求等级 1）。
         # 封禁/停用由平台登录、FSD 证书 suspended 标记与 FSD 侧再次校验兜底。
         level = max(1, int(user.get("fsdLevel") or 0))

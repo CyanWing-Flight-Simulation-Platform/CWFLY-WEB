@@ -39,6 +39,7 @@ export const navGroups = [
       { path: '/map', label: '在线地图', desc: '实时连飞地图与空域态势', icon: S('<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>') },
       { path: '/flight-plan', label: '飞行计划', desc: '提交与查看连飞计划', icon: S('<path d="M12 19V5M5 12l7-7 7 7"/>') },
       { path: '/flight-archive', label: '飞行档案', desc: '历史航班与飞行记录', icon: S('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>') },
+      { path: '/logbook', label: '我的履历', desc: '自动会话时长、飞行记录与榜单', icon: S('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>') },
       { path: '/online-clients', label: '在线客户端', desc: '当前连飞的机组与管制', icon: S('<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>') },
       { path: '/charts', label: '航情查询', desc: '机场、航路与航图数据', icon: S('<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>') },
     ],
@@ -46,8 +47,10 @@ export const navGroups = [
   {
     title: '活动中心',
     icon: S('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', 18, 18),
-    desc: '连飞活动与我的报名',
+    desc: '首连入门、连飞活动与我的报名',
     items: [
+      { path: '/start', label: '首连入门', desc: '规则入门与首连小测', icon: S('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><polyline points="8 7 10 9 14 5"/>') },
+      { path: '/events-v2', label: '活动 2.0', desc: '报名、席位与计划预填', icon: S('<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 15h3"/>') },
       { path: '/network', label: '连飞活动', desc: '近期活动、席位与报名', icon: S('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>') },
       { path: '/my-registrations', label: '我的报名', desc: '我参加过的活动记录', icon: S('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>') },
     ],
@@ -55,8 +58,9 @@ export const navGroups = [
   {
     title: '申请',
     icon: S('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', 18, 18),
-    desc: '管制员 / 职员申请与进度',
+    desc: '管制员 / 职员申请与 ATC 培养',
     items: [
+      { path: '/academy', label: 'ATC 学院', desc: '申请、理论、模拟机与席位放行', icon: S('<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>') },
       { path: '/apply/controller', label: '管制员申请', desc: '申请成为管制员', icon: S('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>') },
       { path: '/apply/staff', label: '职员申请', desc: '加入站点运营团队', icon: S('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>') },
       { path: '/my-applications', label: '我的申请', desc: '查看审批进度', icon: S('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>') },
@@ -67,6 +71,7 @@ export const navGroups = [
     icon: S('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>', 18, 18),
     desc: '工单与投诉反馈',
     items: [
+      { path: '/trust', label: '信任中心', desc: '制度文档、公开名录、系统状态与申诉', icon: S('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/>') },
       { path: '/tickets', label: '工单中心', desc: '提交问题与处理进度', icon: S('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>') },
       { path: '/feedback', label: '投诉与反馈', desc: '意见、投诉与处理反馈', icon: S('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h8M8 14h5"/>') },
     ],
@@ -77,6 +82,7 @@ export const navGroups = [
     icon: S('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>', 18, 18),
     desc: '站点运营、审核与日志',
     items: [
+      { path: '/admin/growth', label: '增长运营', desc: '首连、活动 2.0、学院、治理与发布', icon: S('<path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 19 7"/>') },
       { path: '/admin/users', label: '用户管理', desc: '账号与管制等级', icon: S('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'), requiredPermission: 'user' },
       { path: '/admin/controllers', label: '管制管理', desc: '管制席位与在线状态', icon: S('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'), requiredPermission: 'controller' },
       { path: '/admin/online-clients', label: '在线客户端', desc: '在线连接、踢出与全服广播', icon: S('<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/>'), requiredPermission: 'online' },

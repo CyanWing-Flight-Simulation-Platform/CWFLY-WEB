@@ -176,11 +176,35 @@ async def get_verified_user(
     return verified
 
 
+def _access_guard(user: CurrentUser, guard: dict[str, Any]) -> bool:
+    """统一走 capability 引擎：shadow 模式强制旧判定并对比，new 模式走新判定。"""
+    try:
+        from app.services import access_engine
+
+        return access_engine.decide_guard(
+            {"cid": user.cid, "rating": user.rating, "permissions": user.permissions, "fsdLevel": user.fsdLevel},
+            guard,
+        )
+    except Exception:  # noqa: BLE001 - 引擎异常时保持旧语义（不改变既有安全边界）
+        if guard.get("kind") == "rating":
+            return (user.rating or 0) >= int(guard.get("min") or 0)
+        if guard.get("kind") == "permission":
+            ok = has_permission({"rating": user.rating, "permissions": user.permissions}, str(guard.get("perm") or ""))
+            if guard.get("min") is not None:
+                ok = ok and (user.rating or 0) >= int(guard["min"])
+            return ok
+        if guard.get("kind") == "admin_access":
+            return (user.rating or 0) >= 8 and has_any_permission(
+                {"rating": user.rating, "permissions": user.permissions}
+            )
+        return False
+
+
 def require_rating(min_level: int = 8) -> Callable[..., Any]:
     """对齐 Node `requireRating(minLevel)`（每请求查库，降权即时生效）。"""
 
     async def _dep(user: CurrentUser = Depends(get_verified_user)) -> CurrentUser:
-        if (user.rating or 0) < min_level:
+        if not _access_guard(user, {"kind": "rating", "min": min_level}):
             raise AuthFailure(
                 403, f"权限不足，需要等级 >= {min_level}，当前等级 = {user.rating or 0}"
             )
@@ -193,7 +217,7 @@ def require_permission(perm: str) -> Callable[..., Any]:
     """对齐 Node `requirePermission(perm)`（rating >= 11 自动拥有全部权限）。"""
 
     async def _dep(user: CurrentUser = Depends(get_verified_user)) -> CurrentUser:
-        if has_permission({"rating": user.rating, "permissions": user.permissions}, perm):
+        if _access_guard(user, {"kind": "permission", "perm": perm}):
             return user
         raise AuthFailure(403, f"权限不足，需要「{perm}」权限")
 
@@ -202,9 +226,7 @@ def require_permission(perm: str) -> Callable[..., Any]:
 
 async def require_admin_access(user: CurrentUser = Depends(get_verified_user)) -> CurrentUser:
     """对齐 Node `requireAdminAccess`：rating >= 8 且有任意细分权限（每请求查库）。"""
-    if (user.rating or 0) >= 8 and has_any_permission(
-        {"rating": user.rating, "permissions": user.permissions}
-    ):
+    if _access_guard(user, {"kind": "admin_access"}):
         return user
     raise AuthFailure(403, "权限不足，无法访问管理后台")
 
