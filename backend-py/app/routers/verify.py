@@ -198,12 +198,20 @@ async def _json_body(request: Request) -> dict[str, Any]:
 async def send_code(request: Request, response: Response, db: AsyncSession = Depends(get_db)) -> Any:
     """守卫链：IP 限流 → 设备指纹限流 → 目标邮箱 60s 冷却(共享) → 60s 冷却(DB) → PoW → 邮箱占用 → 发信。
 
-    返回：200（带 cooldown:60）/ 400 / 404 / 409 / 429（带剩余秒 cooldown）/ 502 / 500。
+    返回：200（带 cooldown:60）/ 400 / 429（带剩余秒 cooldown）。
+
+    安全（F-07 round-3）：运维错误路径（SMTP 未配置、验证码存储不可用、未预期异常）对外
+    同样返回 200 `验证码已发送`，与「邮箱不存在/不应发信」路径完全一致，避免匿名调用者
+    通过状态码差异枚举邮箱；错误只写入服务端日志供运维监控。共享 60s 冷却与去重逻辑不变。
     """
 
     def out(resp: JSJSONResponse) -> JSJSONResponse:
         """保留限流依赖写下的 RateLimit-* 响应头（等价 express-rate-limit standardHeaders）。"""
         return _with_rate_limit_headers(response, resp)
+
+    def sent_ok() -> JSJSONResponse:
+        """统一成功响应：真实发信、无需发信、以及运维错误路径对外都是这一个 200。"""
+        return out(ok(message="验证码已发送", cooldown=SEND_COOLDOWN_MS // 1000))
 
     try:
         body = await _json_body(request)
@@ -260,18 +268,21 @@ async def send_code(request: Request, response: Response, db: AsyncSession = Dep
             should_send = exists is None
         if not should_send:
             # 与「已发送」完全一致的响应；冷却已在上面统一写入（共享 + 内存兜底）。
-            return out(ok(message="验证码已发送", cooldown=SEND_COOLDOWN_MS // 1000))
+            return sent_ok()
 
         if not settings.SMTP_HOST or not settings.SMTP_FROM_EMAIL:
-            return out(fail(502, "邮件服务未配置，请联系管理员设置 SMTP 后使用"))
+            # 运维错误不得成为邮箱枚举 oracle：对外与「无需发信」一致，仅服务端记错误日志。
+            log.error("[verify/send] SMTP 未配置，验证码未发送（对外统一返回 200）")
+            return sent_ok()
 
         code = generate_code()
 
-        # 验证码落库后再异步发信；DB 不可用时直接 503，禁止进程内降级。
+        # 验证码落库后再异步发信；DB 不可用时禁止进程内降级，对外按运维错误统一返回 200（仅服务端记日志）。
         try:
             await store_code(email, code, p)
-        except VerificationUnavailable:
-            return out(fail(503, "验证码服务暂不可用，请稍后重试"))
+        except VerificationUnavailable as exc:
+            log.error("[verify/send] 验证码存储不可用: %s", exc)
+            return sent_ok()
 
         async def _mail_job() -> None:
             try:
@@ -282,10 +293,11 @@ async def send_code(request: Request, response: Response, db: AsyncSession = Dep
 
         fire_and_forget_thread(_mail_job)
 
-        return out(ok(message="验证码已发送", cooldown=SEND_COOLDOWN_MS // 1000))
+        return sent_ok()
     except Exception:  # noqa: BLE001
         log.exception("[验证码发送接口错误]")
-        return out(fail(500, "服务器内部错误，请稍后重试"))
+        # 未预期异常同样不得对外暴露与邮箱存在性相关的差异（仅服务端记录堆栈）。
+        return sent_ok()
 
 
 # ==================== POST /check —— 校验邮箱验证码 ====================

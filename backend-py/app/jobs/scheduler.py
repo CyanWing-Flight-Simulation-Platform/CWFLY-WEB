@@ -58,6 +58,9 @@ BACKUP_RETENTION_DAYS = 30
 FINGERPRINT_BACKUP_RETENTION_DAYS = 30
 IP_BAN_REFRESH_INTERVAL = 60.0
 DEVICE_BAN_REFRESH_INTERVAL = 60.0
+RATE_LIMIT_CLEANUP_INTERVAL = 300.0  # F-08：RateLimit 过期行周期清理（每 5 分钟，worker）
+RATE_LIMIT_CLEANUP_BATCH = 2000
+RATE_LIMIT_CLEANUP_MAX_BATCHES = 5
 IP_VISIT_RETENTION_DAYS = env_int("IP_VISIT_RETENTION_DAYS", 0)  # 0 = 不清理（Node 无此任务）
 
 BACKUP_DIR = Path(os.environ.get("BACKUP_DIR") or (PROJECT_ROOT / "backups"))
@@ -145,6 +148,45 @@ async def _login_attempt_cleanup_loop() -> None:
     while True:
         await asyncio.sleep(SECURITY_CLEANUP_INTERVAL)
         await cleanup_login_attempts()
+
+
+# =====================================================================
+# 3b. RateLimit 过期行周期清理（F-08；Node 无此任务，原为机会式清理）
+# =====================================================================
+async def cleanup_rate_limits(
+    batch: int = RATE_LIMIT_CLEANUP_BATCH,
+    max_batches: int = RATE_LIMIT_CLEANUP_MAX_BATCHES,
+) -> int:
+    """分批删除已过期的 RateLimit 行，返回删除总数（单轮最多 max_batches 批）。
+
+    ``rate_limit_store.increment`` 中每 256 次自增仍保留机会式清理作为兜底；
+    本函数由 worker 定时任务每 5 分钟调用一次，明确保证过期行不会长期堆积。
+    """
+    from app.services import rate_limit_store
+
+    total = 0
+    limit = max(1, int(max_batches))
+    size = max(1, int(batch))
+    for _ in range(limit):
+        removed = int(await rate_limit_store.cleanup_expired(batch=size) or 0)
+        total += removed
+        if removed < size:
+            break
+    if total:
+        log.info("[RateLimit] 已清理 %s 条过期限流记录", total)
+    return total
+
+
+async def _rate_limit_cleanup_loop() -> None:
+    # 启动即清一次（清掉停机期间积压的过期行），之后每 RATE_LIMIT_CLEANUP_INTERVAL 秒一次。
+    while True:
+        try:
+            await cleanup_rate_limits()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("[RateLimit] 周期清理异常: %s", exc)
+        await asyncio.sleep(RATE_LIMIT_CLEANUP_INTERVAL)
 
 
 # =====================================================================
@@ -572,6 +614,7 @@ def start_jobs() -> None:
         ("cwfly.jobs.online_cleanup", _online_cleanup_loop()),
         ("cwfly.jobs.security_cleanup", _security_cleanup_loop()),
         ("cwfly.jobs.login_attempt_cleanup", _login_attempt_cleanup_loop()),
+        ("cwfly.jobs.rate_limit_cleanup", _rate_limit_cleanup_loop()),
         ("cwfly.jobs.backup", _backup_loop()),
         ("cwfly.jobs.whazzup", _whazzup_loop()),
         ("cwfly.jobs.fsd_poll", _fsd_poll_loop()),
@@ -619,6 +662,10 @@ __all__ = [
     "jobs_status",
     "cleanup_security_events",
     "cleanup_login_attempts",
+    "cleanup_rate_limits",
+    "RATE_LIMIT_CLEANUP_INTERVAL",
+    "RATE_LIMIT_CLEANUP_BATCH",
+    "RATE_LIMIT_CLEANUP_MAX_BATCHES",
     "backup_database",
     "clean_old_backups",
     "backup_device_fingerprints",
