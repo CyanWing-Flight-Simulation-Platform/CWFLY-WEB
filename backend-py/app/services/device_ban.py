@@ -2,11 +2,15 @@
 
 - 直接查 DeviceBan 表（列名：fp / reason / bannedBy / bannedAt）。
 - 查询异常一律放行（fail-open），与 Node 版「缓存未命中不阻塞」一致。
-- 安全（F-03）：空指纹不再直接视为「未封禁」。除原始指纹外，还支持：
+- 安全（F-03）：空指纹不再直接视为「未封禁」。仅按本次请求的显式封禁键判断：
+  * 当前设备指纹 fp：管理员手动封禁单个指纹时，持有该指纹的请求仍会被拦；
   * ``cid:<cid>``：账号级封禁标记（ban_user_devices 写入）→ 省略/更换指纹仍按账号拦截；
-  * ``ip:<ip>``：主要来源 IP 标记（ban_user_devices 写入）→ 注册/登录的 IP 兜底；
-  * 账号历史设备兜底：cid 已知时，若该账号历史上用过的任一设备指纹被直接封禁，
-    也判定为封禁（覆盖管理员手工封禁单个指纹的场景）。
+  * ``ip:<ip>``：主要来源 IP 标记（ban_user_devices 写入）→ 仅空指纹/注册场景兜底。
+- 语义（task-22 紧急修正）：**不再追溯账号历史设备指纹**（原 `_linked_fps` 兜底已移除）。
+  旧/共享/发生过碰撞的历史指纹命中 DeviceBan，不应连坐当前设备与账号——曾导致
+  CID 5966、1234 被 2026-08-21 的旧封禁记录误伤而无法登录。手动封禁单个指纹的语义为
+  「当前指纹命中仍封；更换指纹后不追溯」；「删除用户并封禁设备」由 ``cid:``/``ip:``
+  标记覆盖。
 """
 from __future__ import annotations
 
@@ -18,7 +22,6 @@ from app.db.session import SessionLocal
 
 CID_BAN_PREFIX = "cid:"
 IP_BAN_PREFIX = "ip:"
-HISTORY_FP_LIMIT = 200
 
 
 def ban_marker(kind: str, value: Any) -> str:
@@ -45,37 +48,6 @@ async def _any_banned_key(db: Any, keys: list[str]) -> bool:
     return row is not None
 
 
-async def _linked_fps(db: Any, cid: str) -> list[str]:
-    """账号历史上关联过的设备指纹（注册 + 最近登录日志 + 最近安全事件）。"""
-    fps: list[str] = []
-    seen: set[str] = set()
-
-    def _add(value: Any) -> None:
-        item = str(value or "").strip()
-        if item and item not in seen:
-            seen.add(item)
-            fps.append(item)
-
-    row = (
-        await db.execute(text("SELECT `registerFp` AS fp FROM `User` WHERE `cid` = :cid"), {"cid": cid})
-    ).first()
-    if row is not None:
-        _add(row._mapping.get("fp"))
-    for sql in (
-        "SELECT `deviceFp` AS fp FROM `LoginLog` WHERE `userId` = :cid "
-        f"ORDER BY `id` DESC LIMIT {HISTORY_FP_LIMIT}",
-        "SELECT `deviceFp` AS fp FROM `SecurityEvent` WHERE `userId` = :cid "
-        f"ORDER BY `id` DESC LIMIT {HISTORY_FP_LIMIT}",
-    ):
-        try:
-            rows = (await db.execute(text(sql), {"cid": cid})).all()
-        except Exception:  # noqa: BLE001 - 单表查询失败不影响其它来源
-            continue
-        for item in rows:
-            _add(item._mapping.get("fp"))
-    return fps
-
-
 async def is_device_banned(
     device_fp: Optional[str],
     *,
@@ -83,14 +55,17 @@ async def is_device_banned(
     cid: Optional[str] = None,
     ip_fallback_always: bool = False,
 ) -> bool:
-    """判断设备/账号/IP 是否被封禁。
+    """判断当前请求是否命中显式设备/账号/IP 封禁键。
 
-    - ``device_fp`` 为空时**不会直接放行**：仍会查询 ``ip:``/``cid:`` 标记与账号历史设备；
-    - ``cid`` 已知时额外做账号兜底（历史上用过的任一指纹被封禁 → 判封禁），
-      因此「省略或更换 X-Device-Fp」不能绕过封禁。
-    - F-03 收窄 NAT 误伤：带指纹的普通登录**不再**用 ``ip:`` 标记拦（同出口的其他账号
-      不受牵连），改由 ``cid:`` 标记 + 账号历史设备兜底；``ip:`` 只在空指纹时兜底。
-      注册场景传 ``ip_fallback_always=True``（此时无账号历史可查，IP 仍是必要兜底）。
+    仅查询本次请求可确定的显式键：当前指纹 ``device_fp``、``cid:<cid>``、
+    以及 ``ip:<ip>``（仅 ``device_fp`` 为空或 ``ip_fallback_always=True`` 时）。
+    **不查询** User.registerFp / LoginLog / SecurityEvent 中的历史设备指纹
+    （task-22：历史指纹可能属于旧设备或发生碰撞，不能作为当前封禁依据）。
+
+    - ``device_fp`` 为空时**不会直接放行**：仍会查询 ``cid:`` 标记，并用 ``ip:`` 标记兜底；
+    - ``cid`` 已知时查询账号级 ``cid:`` 标记（ban_user_devices 写入）→ 更换指纹仍拦截；
+    - 带指纹的普通登录不用 ``ip:`` 标记拦（避免 NAT 连坐）；注册场景传
+      ``ip_fallback_always=True``（此时无账号可查，IP 仍是必要兜底）。
     """
     fp = str(device_fp or "").strip()
     cid_text = str(cid or "").strip()
@@ -102,17 +77,11 @@ async def is_device_banned(
         keys.append(CID_BAN_PREFIX + cid_text)
     if ip_text and (ip_fallback_always or not fp):
         keys.append(IP_BAN_PREFIX + ip_text)
-    if not keys and not cid_text:
+    if not keys:
         return False
     try:
         async with SessionLocal() as db:
-            if keys and await _any_banned_key(db, keys):
-                return True
-            if cid_text:
-                linked = await _linked_fps(db, cid_text)
-                if linked and await _any_banned_key(db, linked):
-                    return True
-            return False
+            return await _any_banned_key(db, keys)
     except Exception:  # noqa: BLE001 - 与既有行为一致：查询异常不阻塞登录
         return False
 

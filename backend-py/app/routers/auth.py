@@ -351,7 +351,7 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
     except Exception as exc:  # noqa: BLE001
         log.warning("[auth] 2FA 字段初始化失败: %s", exc)
 
-    # F-03：空指纹不能再当作未封禁——无指纹时仍按 ip 标记/账号历史设备查库。
+    # F-03：空指纹不能再当作未封禁——无指纹时仍按 ip 标记查库（不追溯历史设备指纹）。
     if await is_device_banned(device_fp, ip=ip):
         try:
             await users.insert_login_log(
@@ -402,7 +402,7 @@ async def login(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
         )
         return fail(401, "CID 或密码错误")
 
-    # 安全（F-03）：密码正确后做账号级兜底——省略/更换 X-Device-Fp 仍按账号历史设备/标记拦截。
+    # 安全（F-03）：密码正确后按 cid:/当前 fp 标记拦截（更换指纹不追溯历史设备指纹）。
     if await is_device_banned(device_fp, ip=ip, cid=str(user.get("cid") or cid)):
         try:
             await _safe_login_log(
@@ -902,7 +902,7 @@ async def passkey_login_verify(
     user = await users.find_user_with_credentials(db, actual_cid)
     if not user:
         return fail(401, "Passkey 登录失败")
-    # 安全（F-03）：Passkey 验证成功后按账号历史设备/标记再做一次兜底检查。
+    # 安全（F-03）：Passkey 验证成功后按 cid:/当前 fp 标记再做一次兜底检查。
     if await is_device_banned(device_fp, ip=ip, cid=str(actual_cid)):
         return fail(403, "该设备已被封禁，请联系管理员", code="DEVICE_BANNED")
     lock_msg = await check_login_lock(db, actual_cid, ip, int(user.get("rating") or 0))

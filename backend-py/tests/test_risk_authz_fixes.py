@@ -468,15 +468,18 @@ def test_f03_empty_fp_still_checks_ip_marker(monkeypatch: Any) -> None:
     assert db.key_queries and "ip:1.2.3.4" in db.key_queries[0]
 
 
-def test_f03_changed_fp_blocked_by_account_history(monkeypatch: Any) -> None:
-    db = _BanDB({"fp_from_login"})
+def test_f03_changed_fp_not_blocked_by_stale_history_fp(monkeypatch: Any) -> None:
+    """task-22：历史指纹命中 DeviceBan 不再连坐当前 fp/cid（旧逻辑曾误伤 5966/1234）。"""
+    db = _BanDB({"fp_from_login"})  # 仅账号历史登录指纹命中旧 DeviceBan
     monkeypatch.setattr(device_ban, "SessionLocal", lambda: _AsyncCtx(db))
-    # 攻击者换了 fp 且空 ip 标记，但账号历史设备 fp_from_login 被封禁 → 仍拦
-    assert asyncio.run(is_device_banned("brand-new-fp", ip="9.9.9.9", cid="1001")) is True
-    # 对照：账号历史设备未被封禁时放行
+    assert asyncio.run(is_device_banned("brand-new-fp", ip="9.9.9.9", cid="1001")) is False
+    # 对照：历史设备未被封禁时同样放行；当前 fp 真正命中时才拦
     db2 = _BanDB(set())
     monkeypatch.setattr(device_ban, "SessionLocal", lambda: _AsyncCtx(db2))
     assert asyncio.run(is_device_banned("brand-new-fp", ip="9.9.9.9", cid="1001")) is False
+    db3 = _BanDB({"brand-new-fp"})
+    monkeypatch.setattr(device_ban, "SessionLocal", lambda: _AsyncCtx(db3))
+    assert asyncio.run(is_device_banned("brand-new-fp", ip="9.9.9.9", cid="1001")) is True
 
 
 def test_f03_ban_user_devices_adds_cid_and_ip_markers(monkeypatch: Any) -> None:
