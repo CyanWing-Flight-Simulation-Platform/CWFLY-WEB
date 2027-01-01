@@ -89,7 +89,7 @@ def build_html(
     parts.extend(
         [
             '<hr style="border:none;border-top:1px solid #f0f2f5;margin:24px 0;">',
-            '<p style="font-size:12px;color:#8e96a4;text-align:center;">&copy; 2026 CW 模拟飞行连飞平台</p>',
+            '<p style="font-size:12px;color:#8e96a4;text-align:center;">&copy; 2026-2027 CW 模拟飞行连飞平台</p>',
             "</div>",
             "</div>",
         ]

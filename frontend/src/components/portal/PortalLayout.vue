@@ -48,7 +48,7 @@
         </div>
 
         <div class="footer-bottom">
-          <p>Copyright © 2026 CWFLY by Tearsvow All rights reserved.</p>
+          <p>Copyright © 2026-2027 CWFLY by Tearsvow All rights reserved.</p>
           <div class="footer-links">
             <router-link to="/user-agreement">用户协议</router-link>
             <router-link to="/privacy-policy">隐私政策</router-link>
