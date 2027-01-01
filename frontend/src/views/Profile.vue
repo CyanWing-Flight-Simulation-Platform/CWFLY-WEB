@@ -190,22 +190,94 @@
       </ul>
     </div>
 
-    <!-- 自定义背景图 -->
-    <div class="card p-lg mb-lg">
-      <h3 class="mb-md">自定义背景图</h3>
-      <p class="text-sm text-muted mb-md">
-        上传一张图片作为您的个人资料背景。  </p>
-      <div class="flex items-center gap-md flex-wrap">
-        <div class="bg-preview" v-if="currentBg">
-          <img :src="currentBg" style="width:100%;max-height:150px;object-fit:cover;border-radius:8px;" />
-        </div>
+    <!-- 外观 / 背景 -->
+    <div class="card p-lg mb-lg bg-settings">
+      <div class="bg-settings__head">
         <div>
+          <h3 class="mb-sm">外观 / 背景</h3>
+          <p class="text-sm text-muted">选择背景显示方式，设置保存在当前浏览器；所有背景都会叠加可读性遮罩。</p>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm bg-settings__reset" @click="resetBgSettings" :disabled="bgUploading">恢复默认</button>
+      </div>
+
+      <div class="bg-mode-switch" role="group" aria-label="背景模式">
+        <button
+          v-for="mode in backgroundModes"
+          :key="mode.id"
+          type="button"
+          class="bg-mode-btn"
+          :class="{ active: bgSettings.mode === mode.id }"
+          :aria-pressed="bgSettings.mode === mode.id"
+          @click="setBgMode(mode.id)"
+        >{{ mode.label }}</button>
+      </div>
+      <p class="bg-mode-hint">{{ activeModeInfo.hint }}</p>
+
+      <!-- 固定 / 轮播：预设缩略图网格 -->
+      <div v-if="bgSettings.mode !== 'time'" class="bg-preset-section">
+        <p class="bg-preset-caption">
+          <template v-if="bgSettings.mode === 'fixed'">固定背景 · 点击选择一张</template>
+          <template v-else>轮播背景 · 点击选择参与轮播的图片（至少 2 张，每 {{ carouselSeconds }} 秒切换）</template>
+        </p>
+        <div class="bg-presets" role="group" :aria-label="bgSettings.mode === 'fixed' ? '选择固定背景' : '选择轮播背景'">
+          <button
+            v-if="bgSettings.mode === 'fixed' && localBg"
+            type="button"
+            class="bg-preset bg-preset--custom"
+            :class="{ active: bgSettings.fixedId === 'custom' }"
+            :aria-pressed="bgSettings.fixedId === 'custom'"
+            aria-label="我的图片"
+            @click="selectCustomBg"
+          >
+            <span class="bg-preset__thumb"><img :src="localBg" alt="我的图片" /></span>
+            <span class="bg-preset__label">我的图片</span>
+            <span v-if="bgSettings.fixedId === 'custom'" class="bg-preset__check" aria-hidden="true">✓</span>
+          </button>
+          <button
+            v-for="preset in backgroundPresets"
+            :key="preset.id"
+            type="button"
+            class="bg-preset"
+            :class="{ active: isPresetSelected(preset.id) }"
+            :aria-pressed="isPresetSelected(preset.id)"
+            :aria-label="preset.name"
+            @click="selectPreset(preset.id)"
+          >
+            <span class="bg-preset__thumb"><img :src="preset.src" :alt="preset.name" loading="lazy" decoding="async" /></span>
+            <span class="bg-preset__label">{{ preset.name }}</span>
+            <span v-if="isPresetSelected(preset.id)" class="bg-preset__check" aria-hidden="true">✓</span>
+          </button>
+        </div>
+        <p v-if="bgSettings.mode === 'carousel' && bgReducedMotion" class="bg-preset-note">系统已开启“减少动态效果”，轮播将停用，只显示所选第一张。</p>
+        <div v-if="bgSettings.mode === 'fixed'" class="bg-custom-row">
           <input type="file" accept="image/*" ref="bgFileInput" style="display:none;" @change="uploadBgImage" />
-          <button class="btn btn-primary btn-sm" @click="$refs.bgFileInput.click()" :disabled="bgUploading">{{ bgUploading ? '处理中...' : '选择一张背景图' }}</button>
-          <button v-if="currentBg" class="btn btn-outline btn-sm ml-sm" @click="resetBgImage" :disabled="bgUploading">恢复默认</button>
-          <p v-if="bgMsg" class="text-sm mt-sm" :style="{ color: bgMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ bgMsg }}</p>
+          <button type="button" class="btn btn-outline btn-sm" @click="chooseBgFile" :disabled="bgUploading">{{ bgUploading ? '处理中…' : '上传自定义图片' }}</button>
+          <button v-if="localBg" type="button" class="btn btn-outline btn-sm" @click="removeCustomBg" :disabled="bgUploading">移除自定义图片</button>
+          <span class="text-xs text-muted">仅保存在当前浏览器；最长边 1920px。</span>
         </div>
       </div>
+
+      <!-- 随时间变化：北京时间时段预览 -->
+      <div v-else class="bg-time-section">
+        <p class="bg-preset-caption">按北京时间（UTC+8）自动切换 · 当前时段：<strong>{{ currentTimePeriodInfo.label }}（{{ currentTimePeriodInfo.range }}）</strong></p>
+        <div class="bg-presets bg-presets--time" role="list" aria-label="北京时间背景时段">
+          <div
+            v-for="period in timeBgPeriods"
+            :key="period.id"
+            class="bg-preset bg-preset--time"
+            :class="{ active: currentTimePeriod === period.id }"
+            role="listitem"
+          >
+            <span class="bg-preset__thumb"><img :src="period.sample" :alt="period.label" loading="lazy" decoding="async" /></span>
+            <span class="bg-preset__label">{{ period.label }}</span>
+            <span class="bg-preset__time">{{ period.range }}</span>
+            <span v-if="currentTimePeriod === period.id" class="bg-preset__check" aria-hidden="true">✓</span>
+          </div>
+        </div>
+        <p class="text-xs text-muted bg-preset-note">时段与图片表位于前端配置；切换按北京时间自动进行。</p>
+      </div>
+
+      <p v-if="bgMsg" class="text-sm mt-sm" :style="{ color: bgMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ bgMsg }}</p>
     </div>
 
     <!-- 界面布局 -->
@@ -300,13 +372,27 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { useUserStore } from '@/store/user'
 import { navLayout, narrowScreen, setNavLayout } from '@/utils/navLayout'
 import api, { authApi, profileApi, twoFactorApi, userOauthApi } from '@/api'
 import { createPasskey, isPlatformPasskeyAvailable, isPasskeyUnsupportedBrowser } from '@/utils/passkey'
 import { confirmDialog } from '@/utils/confirm'
 import { showToast } from '@/utils/banner'
+import {
+  BACKGROUND_MODES,
+  BACKGROUND_PRESETS,
+  TIME_BG_PERIODS,
+  BG_SETTINGS_KEY,
+  BG_CUSTOM_KEY,
+  BG_SETTINGS_EVENT,
+  CAROUSEL_INTERVAL_MS,
+  DEFAULT_BACKGROUND_SETTINGS,
+  defaultBackgroundSettings,
+  loadBackgroundSettings,
+  saveBackgroundSettings,
+  getTimePeriodId,
+} from '@/utils/background'
 import AppModal from '@/components/base/AppModal.vue'
 import TwoFactorPrompt from '@/components/security/TwoFactorPrompt.vue'
 import Skeleton from '@/components/base/Skeleton.vue'
@@ -351,16 +437,25 @@ const pwdLoading = ref(false)
 const pwdMsg = ref('')
 const pwdMsgType = ref('ok')
 
-// 自定义背景图（只存本机 localStorage，不上传服务器）
-const BG_STORAGE_KEY = 'cw_bg_image'
+// 外观 / 背景：设置存 localStorage（cw_bg_settings_v1）；自定义图片沿用 cw_bg_image
 const BG_MAX_EDGE = 1920          // 压缩后最长边
 const BG_MAX_CHARS = 2_600_000    // base64 字符上限，避免撑爆 localStorage 5MB 配额
 const bgFileInput = ref(null)
 const bgUploading = ref(false)
 const bgMsg = ref('')
 const bgMsgType = ref('ok')
-const localBg = ref('')
-const currentBg = computed(() => localBg.value || null)
+const localBg = ref(readLocalBg())
+const bgSettings = ref(loadBackgroundSettings())
+const backgroundModes = BACKGROUND_MODES
+const backgroundPresets = BACKGROUND_PRESETS
+const timeBgPeriods = TIME_BG_PERIODS
+const carouselSeconds = Math.round(CAROUSEL_INTERVAL_MS / 1000)
+const bgReducedMotion = ref(false)
+const activeModeInfo = computed(() => BACKGROUND_MODES.find((m) => m.id === bgSettings.value.mode) || BACKGROUND_MODES[0])
+const currentTimePeriod = computed(() => getTimePeriodId())
+const currentTimePeriodInfo = computed(
+  () => TIME_BG_PERIODS.find((p) => p.id === currentTimePeriod.value) || TIME_BG_PERIODS[0]
+)
 
 // 标准 WebAuthn / Passkey
 const passkeys = ref([])
@@ -420,10 +515,24 @@ onMounted(async () => {
   } catch { /* ignore */ } finally {
     loading.value = false
   }
-  // 背景图只在本机：直接读 localStorage
-  applyBg(readLocalBg())
+  // 外观 / 背景设置只在本机：初始化本地状态，并通过事件通知 App.vue 即时应用
+  bgSettings.value = loadBackgroundSettings()
+  localBg.value = readLocalBg()
+  if (typeof window.matchMedia === 'function') {
+    bgMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+    bgReducedMotion.value = !!bgMotionQuery.matches
+    if (bgMotionQuery.addEventListener) bgMotionQuery.addEventListener('change', onBgMotionChange)
+    else if (bgMotionQuery.addListener) bgMotionQuery.addListener(onBgMotionChange)
+  }
   loadPasskeys()
   loadOauthApps()
+})
+
+onUnmounted(() => {
+  if (bgMotionQuery) {
+    if (bgMotionQuery.removeEventListener) bgMotionQuery.removeEventListener('change', onBgMotionChange)
+    else if (bgMotionQuery.removeListener) bgMotionQuery.removeListener(onBgMotionChange)
+  }
 })
 
 // ==================== 头像上传 ====================
@@ -581,25 +690,64 @@ async function revokeOauthApp(app) {
   }
 }
 
-// 背景图相关：只在本机浏览器保存（localStorage 存压缩后的 data URL），不经过服务器
+// ==================== 外观 / 背景设置 ====================
+let bgMotionQuery = null
+function onBgMotionChange(e) {
+  bgReducedMotion.value = !!e.matches
+}
+
 function readLocalBg() {
   try {
-    return localStorage.getItem(BG_STORAGE_KEY) || ''
+    return (localStorage.getItem(BG_CUSTOM_KEY) || '').trim()
   } catch {
     return ''
   }
 }
 
-function applyBg(url) {
-  const value = String(url || '').trim()
-  localBg.value = value
-  if (value) {
-    document.documentElement.style.setProperty('--custom-bg', `url(${JSON.stringify(value)})`)
-  } else {
-    document.documentElement.style.removeProperty('--custom-bg')
+/** 将设置写入 localStorage 并通知 App.vue 立即应用（同页即时生效，无需刷新）。 */
+function writeBgSettings(next) {
+  bgSettings.value = saveBackgroundSettings(next)
+  window.dispatchEvent(new CustomEvent(BG_SETTINGS_EVENT, { detail: bgSettings.value }))
+}
+
+function setBgMode(mode) {
+  if (!BACKGROUND_MODES.some((m) => m.id === mode) || bgSettings.value.mode === mode) return
+  bgMsg.value = ''
+  writeBgSettings({ ...bgSettings.value, mode })
+}
+
+function isPresetSelected(id) {
+  if (bgSettings.value.mode === 'carousel') return bgSettings.value.carouselIds.includes(id)
+  return bgSettings.value.fixedId === id
+}
+
+function selectPreset(id) {
+  bgMsg.value = ''
+  if (bgSettings.value.mode === 'carousel') {
+    const ids = bgSettings.value.carouselIds
+    if (ids.includes(id) && ids.length <= 2) {
+      bgMsg.value = '轮播至少保留 2 张背景；想只显示一张可切换到“固定背景”。'
+      bgMsgType.value = 'err'
+      return
+    }
+    const wanted = new Set(ids)
+    if (wanted.has(id)) wanted.delete(id)
+    else wanted.add(id)
+    const ordered = BACKGROUND_PRESETS.map((p) => p.id).filter((pid) => wanted.has(pid))
+    writeBgSettings({ ...bgSettings.value, carouselIds: ordered })
+  } else if (bgSettings.value.mode === 'fixed') {
+    writeBgSettings({ ...bgSettings.value, fixedId: id })
   }
-  // 通知 App.vue 的背景层做渐变显示
-  window.dispatchEvent(new CustomEvent('cw:custom-bg', { detail: value }))
+}
+
+function selectCustomBg() {
+  if (!localBg.value) return
+  bgMsg.value = ''
+  writeBgSettings({ ...bgSettings.value, mode: 'fixed', fixedId: 'custom' })
+}
+
+function chooseBgFile() {
+  bgFileInput.value?.click()
 }
 
 /** 浏览器端压缩：限制最长边 + 二分下调 JPEG 质量，直到能放进 localStorage */
@@ -642,12 +790,13 @@ async function uploadBgImage(e) {
   try {
     const dataUrl = await compressBg(file)
     try {
-      localStorage.setItem(BG_STORAGE_KEY, dataUrl)
+      localStorage.setItem(BG_CUSTOM_KEY, dataUrl)
     } catch {
       throw new Error('本机存储空间不足，请换一张更小的图片')
     }
-    applyBg(dataUrl)
-    bgMsg.value = '背景图已保存到本机浏览器'
+    localBg.value = dataUrl
+    writeBgSettings({ ...bgSettings.value, mode: 'fixed', fixedId: 'custom' })
+    bgMsg.value = '自定义背景已保存并应用'
     bgMsgType.value = 'ok'
   } catch (err) {
     bgMsg.value = '设置失败：' + (err?.message || err)
@@ -657,14 +806,40 @@ async function uploadBgImage(e) {
   }
 }
 
-function resetBgImage() {
+function removeCustomBg() {
   try {
-    localStorage.removeItem(BG_STORAGE_KEY)
+    localStorage.removeItem(BG_CUSTOM_KEY)
   } catch {
     /* 忽略隐私模式下的写入异常 */
   }
-  applyBg('')
-  bgMsg.value = '已恢复默认背景'
+  localBg.value = ''
+  const next = { ...bgSettings.value }
+  if (next.fixedId === 'custom') next.fixedId = DEFAULT_BACKGROUND_SETTINGS.fixedId
+  writeBgSettings(next)
+  bgMsg.value = '已移除自定义图片'
+  bgMsgType.value = 'ok'
+}
+
+async function resetBgSettings() {
+  if (localBg.value) {
+    const ok = await confirmDialog({
+      title: '恢复默认背景',
+      message: '将恢复默认轮播背景，并移除本机保存的自定义图片。',
+      confirmText: '恢复默认',
+      cancelText: '取消',
+    })
+    if (!ok) return
+  }
+  try {
+    localStorage.removeItem(BG_SETTINGS_KEY)
+    localStorage.removeItem(BG_CUSTOM_KEY)
+  } catch {
+    /* 忽略隐私模式下的写入异常 */
+  }
+  localBg.value = ''
+  bgSettings.value = defaultBackgroundSettings()
+  window.dispatchEvent(new CustomEvent(BG_SETTINGS_EVENT, { detail: bgSettings.value }))
+  bgMsg.value = '已恢复默认背景设置'
   bgMsgType.value = 'ok'
 }
 
@@ -1053,6 +1228,152 @@ html[data-theme='dark'] .profile-hours__label,
 html[data-theme='dark'] .profile-label,
 html[data-theme='dark'] .profile-hours__value small { color: #94a3b8; }
 html[data-theme='dark'] .fsd-level-badge { color: #93c5fd; background: rgba(37, 99, 235, .16); }
+
+/* 外观 / 背景设置卡片（白底液态玻璃：浅底、细边界、留白优先） */
+.bg-settings__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.bg-settings__head h3 { margin-bottom: 6px; }
+.bg-settings__reset { flex-shrink: 0; }
+.bg-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid rgba(15, 23, 42, .06);
+  border-radius: 14px;
+  background: rgba(241, 245, 249, .78);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
+}
+.bg-mode-btn {
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--c-text-muted);
+  cursor: pointer;
+  transition: color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+.bg-mode-btn:hover { color: var(--c-text); }
+.bg-mode-btn.active {
+  color: var(--c-primary);
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .08), 0 0 0 1px rgba(0, 113, 227, .08);
+}
+.bg-mode-btn:focus-visible,
+.bg-preset:focus-visible { outline: 2px solid rgba(0, 113, 227, .55); outline-offset: 2px; }
+.bg-mode-hint {
+  margin: 10px 0 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--c-text-muted);
+}
+.bg-preset-section { margin-top: 2px; }
+.bg-time-section { margin-top: 2px; }
+.bg-preset-caption {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--c-text);
+}
+.bg-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  max-width: 760px;
+}
+.bg-presets--time {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  max-width: 760px;
+}
+.bg-preset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 7px;
+  border: 1.5px solid rgba(15, 23, 42, .07);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, .72);
+  color: var(--c-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background-color .18s ease;
+}
+.bg-preset:hover {
+  border-color: rgba(0, 113, 227, .45);
+  background: rgba(255, 255, 255, .92);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .07);
+}
+.bg-preset.active {
+  border-color: var(--c-primary);
+  background: rgba(0, 113, 227, .065);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, .13), 0 10px 26px rgba(0, 113, 227, .12);
+}
+.bg-preset--time { cursor: default; }
+.bg-preset--time:hover { transform: none; box-shadow: none; }
+.bg-preset__thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #eaf1f8;
+}
+.bg-preset__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bg-preset__label {
+  display: block;
+  margin-top: 8px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.bg-preset__time {
+  display: block;
+  margin-top: 2px;
+  padding: 0 2px 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--c-text-muted);
+}
+.bg-preset__check {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--c-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 113, 227, .35);
+}
+.bg-preset-note { margin: 12px 0 0; font-size: 12px; line-height: 1.6; color: var(--c-text-muted); }
+.bg-custom-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+/* 深色主题兼容：保持同样的浅边界与低对比层次 */
+html[data-theme='dark'] .bg-mode-switch { background: rgba(255, 255, 255, .055); border-color: rgba(255, 255, 255, .08); }
+html[data-theme='dark'] .bg-mode-btn.active {
+  background: rgba(30, 41, 59, .92);
+  color: #93c5fd;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .25), 0 0 0 1px rgba(138, 180, 255, .14);
+}
+html[data-theme='dark'] .bg-preset { background: rgba(15, 23, 42, .55); border-color: rgba(255, 255, 255, .08); color: #f8fafc; }
+html[data-theme='dark'] .bg-preset:hover { background: rgba(30, 41, 59, .72); border-color: rgba(138, 180, 255, .38); }
+html[data-theme='dark'] .bg-preset.active { background: rgba(10, 132, 255, .16); border-color: rgba(138, 180, 255, .65); box-shadow: 0 0 0 3px rgba(10, 132, 255, .16); }
 
 /* 界面布局切换卡片 */
 .layout-options {
