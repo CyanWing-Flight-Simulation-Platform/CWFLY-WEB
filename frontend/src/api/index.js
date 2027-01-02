@@ -125,9 +125,22 @@ api.interceptors.response.use(
         }
       }
     }
-    // 通用错误红横幅（401 登录相关与 403 封禁跳转类不弹，避免与登录页/封禁页冲突）
+    // 强制 QQ 绑定门禁：后端返回 403 bind_required 时统一引导到 /bind（保留当前站内路径供绑定后回跳）
+    const isBindRequired = err.response?.status === 403 && (
+      err.response?.data?.code === 'BIND_REQUIRED' ||
+      err.response?.data?.detail === 'bind_required'
+    )
+    const isBindGuide = window.location.pathname === '/bind' || window.location.pathname === '/register/success'
+    if (isBindRequired && !isBindGuide) {
+      let bindRequired = false
+      try { bindRequired = JSON.parse(localStorage.getItem('cw_user') || 'null')?.qqBindRequired === true } catch { bindRequired = false }
+      const target = window.location.pathname + window.location.search + window.location.hash
+      const guide = bindRequired ? '/register/success' : '/bind'
+      window.location.href = guide + '?redirect=' + encodeURIComponent(target)
+    }
+    // 通用错误红横幅（401 登录相关与 403 封禁/绑定跳转类不弹，避免与登录页/封禁页冲突）
     const isBannedRedirect = err.response?.status === 403 && ['IP_BANNED', 'DEVICE_BANNED', 'INTERNET_BANNED'].includes(err.response?.data?.code)
-    if (err.response?.status !== 401 && !isBannedRedirect) {
+    if (err.response?.status !== 401 && !isBannedRedirect && !isBindRequired) {
       showBanner(msg)
     }
     // 403 封禁：跳转封禁页面
@@ -200,6 +213,11 @@ export const pointsApi = {
   myVideos: () => api.get('/points/videos/mine')
 }
 
+export const bindApi = {
+  issueCode: () => api.post('/qq/bind/code'),
+  status: () => api.get('/qq/bind/status')
+}
+
 export const profileApi = {
   get: () => api.get('/profile'),
   update: (data) => api.put('/profile', data),
@@ -259,7 +277,8 @@ export const meetingsApi = {
 
 export const adminApi = {
   // 用户管理
-  users: () => api.get('/admin/users'),
+  users: (params = {}) => api.get('/admin/users', { params }),
+  unbindQq: (id, data) => api.delete(`/admin/qq/bindings/${id}`, { data }),
   updateUser: (cid, data) => api.put(`/admin/users/${cid}`, data),
   deleteUser: (cid, data) => api.delete(`/admin/users/${cid}`, { data }),
   resetUserPassword: (cid, data) => api.post(`/admin/users/${cid}/reset-password`, data),

@@ -179,6 +179,7 @@ def user_payload(user: dict[str, Any]) -> dict[str, Any]:
         "fsdLevel": user.get("fsdLevel") or 0,
         "createdAt": user.get("createdAt"),
         "twoFactorEnabled": bool(user.get("two_factor_enabled") or 0),
+        "qqBindRequired": bool(user.get("qqBindRequired") or 0),
     }
 
 
@@ -287,6 +288,7 @@ async def register(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
             "permissions": "",
             "fsdLevel": 0,
             "email": email or "",
+            "qqBindRequired": 1 if settings.QQ_BIND_REQUIRE_NEW_USERS else 0,
             "fsdPasswordHash": sha256_hex(password),
             "registerIp": register_ip,
             "registerFp": register_fp,

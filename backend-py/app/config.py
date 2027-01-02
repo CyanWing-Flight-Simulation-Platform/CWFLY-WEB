@@ -115,6 +115,20 @@ class Settings(BaseSettings):
 
     # ---- 第三方 ----
     OPENAPI_KEY: str = ""
+
+    # ===== QQ 账户绑定 =====
+    QQ_BIND_ENABLED: bool = False
+    QQ_BIND_ENFORCE: bool = False
+    QQ_BIND_REQUIRE_NEW_USERS: bool = False
+    QQ_BIND_CODE_TTL_SECONDS: int = 600
+    QQ_BIND_CODE_COOLDOWN_SECONDS: int = 60
+    QQ_BIND_CODE_MAX_ATTEMPTS: int = 5
+    QQ_BIND_CODE_DAILY_LIMIT: int = 10
+    QQ_BIND_QQ_RATE_PER_MIN: int = 3
+    QQ_BIND_GROUP_RATE_PER_MIN: int = 10
+    QQ_BIND_API_KEY: str = ""
+    QQ_BIND_ALLOWED_GROUP_IDS: str = "868785291"
+    QQ_BIND_PEPPER: str = ""
     FSD_WHAZZUP_FILE: str = ""
     FSD_SYS_CID: str = ""
     FSD_SYS_PASSWORD: str = ""

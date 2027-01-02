@@ -261,7 +261,7 @@ async function confirmLoginVerify() {
       emailCode: verifyCode.value,
       loginChallenge: loginChallenge.value,
     })
-    userStore.applyLogin(res.data)
+    await userStore.applyLogin(res.data)
     postLoginPath()
   } catch (e) {
     verifyErr.value = e.message || '验证失败'
@@ -279,7 +279,7 @@ async function confirmTwoFactor(code) {
   twoFactorVerifying.value = true
   try {
     const res = await twoFactorApi.loginVerify(twoFactorToken.value, code)
-    userStore.applyLogin(res.data)
+    await userStore.applyLogin(res.data)
     twoFactorOpen.value = false
     postLoginPath()
   } catch (e) {
@@ -335,7 +335,7 @@ async function loginWithPasskey() {
       challenge: optionsRes.data?.challenge || options.challenge,
       credential,
     })
-    userStore.applyLogin(verifyRes.data)
+    await userStore.applyLogin(verifyRes.data)
     postLoginPath()
   } catch (e) {
     passkeyErr.value = describePasskeyError(e)
