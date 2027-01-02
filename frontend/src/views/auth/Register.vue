@@ -280,7 +280,9 @@ async function handleRegister() {
       email: form.value.email,
       emailCode: form.value.emailCode,
     })
-    router.push('/dashboard')
+    // 注册成功后立即发一次绑定验证码（明文只暂存在 Pinia 内存），随后进入成功页
+    await userStore.issueBindCode()
+    router.push('/register/success')
   } catch (e) {
     err.value = e.message || '注册失败'
   } finally {
