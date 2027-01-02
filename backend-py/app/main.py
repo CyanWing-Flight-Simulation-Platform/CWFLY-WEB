@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from app.config import settings
 from app.db.session import dispose_engine
+from app.core.binding_gate import BindingGateMiddleware
 from app.deps import AuthFailure
 from app.middleware.audit_context import AuditContextMiddleware
 from app.middleware.csrf import CSRFMiddleware
@@ -58,6 +59,9 @@ async def lifespan(app: FastAPI):
         from app.services.users import ensure_verification_schema as _ensure_verification_schema
 
         await _ensure_verification_schema()
+        from app.services.qq_binding import ensure_schema as _ensure_qq_binding_schema
+
+        await _ensure_qq_binding_schema()
         from app.services.two_factor import ensure_schema as _ensure_two_factor_schema
 
         await _ensure_two_factor_schema()
@@ -173,6 +177,8 @@ app = FastAPI(
 )
 
 # ---------- 中间件（注册顺序与 Node server.js 对应；Starlette 后注册的更靠外层） ----------
+# QQ 绑定门禁放在最内层（CORS 之内）：仅拦截 /api，静态资源与内部接口不受影响
+app.add_middleware(BindingGateMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
