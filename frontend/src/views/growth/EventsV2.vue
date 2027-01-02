@@ -369,6 +369,7 @@ import {
   copyText,
   dataOf,
   errText,
+  eventWhen as evWhen,
   fmtClock,
   isLoggedIn,
   lifecycleMeta,
