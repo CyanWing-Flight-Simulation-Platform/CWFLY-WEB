@@ -6,7 +6,9 @@
         <p class="bind-kicker">CWFLY ACCOUNT</p>
         <h1>注册成功，欢迎加入 CWFLY！</h1>
         <p class="bind-subtitle">
-          最后一步：绑定你的 QQ。完成后，群内机器人才能识别并验证你的站内账号。
+          {{ requireBind
+            ? '新用户必须完成 QQ 绑定：加入 QQ 群并发送验证码，绑定前无法进入站内功能。'
+            : '最后一步：绑定你的 QQ。完成后，群内机器人才能识别并验证你的站内账号。' }}
         </p>
         <div v-if="summary" class="bind-account">
           <span>CID {{ summary.cid || '—' }}</span>
@@ -14,6 +16,10 @@
           <span>{{ summary.username || '—' }}</span>
           <i aria-hidden="true"></i>
           <span>{{ maskedEmail }}</span>
+        </div>
+        <div v-if="requireBind" class="bind-required-note" role="note">
+          <strong>强制绑定已开启</strong>
+          <span>完成 QQ 绑定前，你无法进入站内功能；本页不能跳过。</span>
         </div>
       </header>
 
@@ -48,7 +54,9 @@
         </div>
 
         <p class="bind-hint">
-          在 QQ 群内发送验证码后，点击“我已绑定，进入控制台”即可验证结果。若暂不绑定，可先退出登录，稍后在个人中心完成。
+          {{ requireBind
+            ? '完成绑定后才能进入控制台。请先加入 QQ 群 868785291，再在群内 @机器人 发送上方的绑定指令。'
+            : '在 QQ 群内发送验证码后，点击“我已绑定，进入控制台”即可验证结果。若暂不绑定，可先退出登录，稍后在个人中心完成。' }}
         </p>
 
         <div class="bind-footer">
@@ -62,17 +70,27 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { authApi, profileApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { showToast } from '@/utils/banner'
 import BindCodeCard from '@/components/qq/BindCodeCard.vue'
 
+const route = useRoute()
 const router = useRouter()
 const user = useUserStore()
 const profileData = ref(null)
 const notice = ref('')
 const codeExpired = ref(false)
+
+function safeRedirectPath(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//')) return '/dashboard'
+  if (/^\/(login|register|bind|logout)(\/|$)/.test(raw)) return '/dashboard'
+  return raw
+}
+
+const targetPath = computed(() => safeRedirectPath(route.query.redirect))
+const requireBind = computed(() => user.profile?.qqBindRequired === true || user.bindStatus?.qqBindRequired === true)
 
 const summary = computed(() => {
   const p = profileData.value || user.profile || {}
@@ -104,7 +122,14 @@ onMounted(async () => {
   await Promise.all([user.refreshBindStatus?.(), loadProfile()])
   if (!user.isLoggedIn) {
     router.replace({ path: '/login', query: { redirect: '/register/success' } })
+    return
   }
+  if (user.profile?.qqBound) {
+    router.replace(targetPath.value)
+    return
+  }
+  // 新用户从注册页过来时验证码已发过；刷新后内存清空则自动补发一次
+  if (requireBind.value && !user.bindCode) await user.issueBindCode?.()
 })
 
 async function regenerate() {
@@ -120,7 +145,7 @@ async function checkBound() {
   if (status?.bound || user.profile?.qqBound) {
     notice.value = '绑定成功，正在进入控制台…'
     showToast('QQ 绑定成功')
-    router.replace('/dashboard')
+    router.replace(targetPath.value)
     return
   }
   notice.value = '尚未完成绑定。请确认已在 QQ 群内 @机器人 发送“绑定 验证码”，再点击查询。'
@@ -142,6 +167,23 @@ async function handleLogout() {
   background: #fff;
   color: #1d1d1f;
 }
+.bind-required-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 760px;
+  margin: 18px auto 0;
+  padding: 12px 16px;
+  border: 1px solid #b8e3dc;
+  border-radius: 12px;
+  background: #f2fbf9;
+  color: #0f5f58;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+}
+.bind-required-note strong { font-size: 15px; }
+
 .bind-back {
   position: absolute;
   top: 26px;

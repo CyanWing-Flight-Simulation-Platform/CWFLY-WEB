@@ -239,9 +239,15 @@ router.beforeEach(async (to, from, next) => {
   const bindExempt = currentPath === '/bind' || currentPath === '/register/success'
   const userPerms = (user?.permissions || '').split(',').filter(Boolean)
   const isBindAdminExempt = userRating >= 8 && userPerms.length > 0
-  if (!bindExempt && user?.qqBindEnforced === true && user?.qqBound === false && !isBindAdminExempt) {
-    next({ path: '/bind', query: { redirect: to.fullPath } })
-    return
+  if (!bindExempt && user && user.qqBound === false && !isBindAdminExempt) {
+    if (user.qqBindRequired === true) {
+      next({ path: '/register/success', query: { redirect: to.fullPath } })
+      return
+    }
+    if (user.qqBindEnforced === true) {
+      next({ path: '/bind', query: { redirect: to.fullPath } })
+      return
+    }
   }
   next()
 })

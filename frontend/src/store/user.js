@@ -16,6 +16,7 @@ export const useUserStore = defineStore('user', () => {
     qqMasked: null,
     boundAt: null,
     legacyQqMasked: null,
+    qqBindRequired: false,
     codeActive: false,
     codeExpiresAt: null,
     enforce: false,
@@ -129,6 +130,7 @@ export const useUserStore = defineStore('user', () => {
         ...profile.value,
         qqBound: !!bindStatus.value.bound,
         qqMasked: bindStatus.value.qqMasked || null,
+        qqBindRequired: !!bindStatus.value.qqBindRequired,
         qqBindEnforced: !!bindStatus.value.enforce
       }
       save()
@@ -185,7 +187,7 @@ export const useUserStore = defineStore('user', () => {
     bindCodeExpiresAt.value = ''
     bindError.value = ''
     bindStatus.value = {
-      bound: false, qqMasked: null, boundAt: null, legacyQqMasked: null,
+      bound: false, qqMasked: null, boundAt: null, legacyQqMasked: null, qqBindRequired: false,
       codeActive: false, codeExpiresAt: null, enforce: false
     }
     save()

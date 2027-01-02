@@ -122,6 +122,12 @@ onMounted(async () => {
     router.replace(targetPath.value)
     return
   }
+  // 新用户必须走注册成功页的强制进群绑定引导，不允许落到老用户的 /bind 文案
+  if (user.profile?.qqBindRequired === true) {
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+    router.replace({ path: '/register/success', query: redirect ? { redirect } : {} })
+    return
+  }
   // 门禁跳转过来时若内存中没有验证码（例如刷新/首次进入），自动生成一次；
   // 仍失败时保留 bindError 由页面展示，用户可手动重试。
   if (!user.bindCode) await user.issueBindCode?.()

@@ -130,9 +130,13 @@ api.interceptors.response.use(
       err.response?.data?.code === 'BIND_REQUIRED' ||
       err.response?.data?.detail === 'bind_required'
     )
-    if (isBindRequired && window.location.pathname !== '/bind') {
+    const isBindGuide = window.location.pathname === '/bind' || window.location.pathname === '/register/success'
+    if (isBindRequired && !isBindGuide) {
+      let bindRequired = false
+      try { bindRequired = JSON.parse(localStorage.getItem('cw_user') || 'null')?.qqBindRequired === true } catch { bindRequired = false }
       const target = window.location.pathname + window.location.search + window.location.hash
-      window.location.href = '/bind?redirect=' + encodeURIComponent(target)
+      const guide = bindRequired ? '/register/success' : '/bind'
+      window.location.href = guide + '?redirect=' + encodeURIComponent(target)
     }
     // 通用错误红横幅（401 登录相关与 403 封禁/绑定跳转类不弹，避免与登录页/封禁页冲突）
     const isBannedRedirect = err.response?.status === 403 && ['IP_BANNED', 'DEVICE_BANNED', 'INTERNET_BANNED'].includes(err.response?.data?.code)
