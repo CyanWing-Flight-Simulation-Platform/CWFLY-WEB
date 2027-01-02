@@ -28,7 +28,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,6 +42,7 @@ from app.deps import (
 )
 from app.middleware.rate_limit import Limit, RateLimitExceeded, rate_limiter
 from app.services import audit_log, mailer
+from app.services.qq_binding import format_iso as format_qq_time, mask_qq
 from app.services.device_fp import ban_device_fp, ban_user_devices, refresh_device_bans
 from app.services.ip_ban_store import normalize_ip, refresh_bans, refresh_ip_list
 from app.services.mailer_templates import (
@@ -454,6 +455,7 @@ async def _notify_all_users(db: AsyncSession, title: str, content: str) -> None:
 @router.get("/users")
 @handle()
 async def list_users(
+    qqStatus: str = Query("all", pattern="^(all|bound|unbound|pending|legacy)$"),
     current: CurrentUser = Depends(admin_guard),
     _perm: CurrentUser = Depends(require_permission(PERM_USER)),
     db: AsyncSession = Depends(get_db),
@@ -461,9 +463,20 @@ async def list_users(
     rows = (
         await db.execute(
             text(
-                "SELECT `id`, `cid`, `username`, `rating`, `permissions`, `fsdLevel`, "
-                "`createdAt`, `registerIp` FROM `User` ORDER BY `id` ASC"
-            )
+                "SELECT u.`id`, u.`cid`, u.`username`, u.`rating`, u.`permissions`, "
+                "u.`fsdLevel`, u.`createdAt`, u.`registerIp`, u.`qq` AS legacy_qq, "
+                "u.`qqBindRequired`, b.`qq` AS bound_qq, b.`bound_at`, "
+                "b.`bound_group_id`, b.`method`, "
+                "CASE WHEN b.`id` IS NOT NULL THEN 1 ELSE 0 END AS qq_bound "
+                "FROM `User` u LEFT JOIN `qq_bindings` b ON b.`user_id` = u.`id` "
+                "WHERE (:qqStatus IS NULL OR :qqStatus = 'all' "
+                "OR (:qqStatus = 'bound' AND b.`id` IS NOT NULL) "
+                "OR (:qqStatus = 'unbound' AND b.`id` IS NULL) "
+                "OR (:qqStatus = 'pending' AND u.`qqBindRequired` = 1 AND b.`id` IS NULL) "
+                "OR (:qqStatus = 'legacy' AND b.`id` IS NULL AND u.`qq` IS NOT NULL AND u.`qq` <> '')) "
+                "ORDER BY u.`id` ASC"
+            ),
+            {"qqStatus": qqStatus},
         )
     ).all()
     logs = (
@@ -489,6 +502,16 @@ async def list_users(
         record = dict(item._mapping)
         cid = str(record.get("cid") or "")
         hit = last_login.get(cid)
+        bound = bool(record.pop("qq_bound", 0))
+        bound_qq = record.pop("bound_qq", None)
+        legacy_qq = record.pop("legacy_qq", None)
+        record["qqBindRequired"] = bool(record.get("qqBindRequired") or 0)
+        record["qqBound"] = bound
+        record["qqMasked"] = mask_qq(bound_qq) if bound else None
+        record["qqBoundAt"] = format_qq_time(record.get("bound_at")) if bound else None
+        record["qqBoundGroupId"] = (str(record.get("bound_group_id")) if bound and record.get("bound_group_id") is not None else None)
+        record["qqBindMethod"] = record.get("method") if bound else None
+        record["legacyQqMasked"] = None if bound else mask_qq(legacy_qq)
         data.append(
             {
                 **record,
@@ -690,6 +713,10 @@ async def delete_user(
     ).first()
     if exists is None:
         return _fail(404, "not found")
+    user_id = exists._mapping.get("id")
+    # 同一事务清理绑定关系与未使用验证码，审计记录按 cid 保留。
+    await db.execute(text("DELETE FROM `qq_bindings` WHERE `user_id` = :uid"), {"uid": user_id})
+    await db.execute(text("DELETE FROM `qq_bind_codes` WHERE `user_id` = :uid"), {"uid": user_id})
     await db.execute(text("DELETE FROM `User` WHERE `cid` = :cid"), {"cid": cid})
     await db.commit()
     # 安全（F-04）：删除后立即推进 token_epoch，令该用户所有旧 access token 失效。
