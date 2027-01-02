@@ -1,12 +1,27 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { authApi } from '@/api'
+import { authApi, bindApi } from '@/api'
 
 export const useUserStore = defineStore('user', () => {
   // 登录凭证由服务端 HttpOnly Cookie 保存，前端不再持久化 JWT
   const token = ref('')
   const profile = ref(JSON.parse(localStorage.getItem('cw_user') || 'null'))
   const authMarker = ref(localStorage.getItem('cw_auth') === '1')
+
+  // QQ 绑定状态：验证码明文只保存在 Pinia 内存，绝不写入 localStorage/URL
+  const bindCode = ref('')
+  const bindCodeExpiresAt = ref('')
+  const bindStatus = ref({
+    bound: false,
+    qqMasked: null,
+    boundAt: null,
+    legacyQqMasked: null,
+    codeActive: false,
+    codeExpiresAt: null,
+    enforce: false,
+  })
+  const bindLoading = ref(false)
+  const bindError = ref('')
 
   const isLoggedIn = computed(() => authMarker.value || !!profile.value)
   // 管理员判定改为 rating >= 11（原 role==='admin' 字段已移除）
@@ -80,14 +95,16 @@ export const useUserStore = defineStore('user', () => {
     profile.value = res.data.user
     save()
     localStorage.setItem('cw_last_active', String(Date.now()))
+    await refreshBindStatus()
     return res.data
   }
 
   /** 应用登录成功数据（二次验证通过后调用；Cookie 已由服务端写入） */
-  function applyLogin(data) {
+  async function applyLogin(data) {
     profile.value = data.user
     save()
     localStorage.setItem('cw_last_active', String(Date.now()))
+    await refreshBindStatus()
   }
 
   async function register(data) {
@@ -95,12 +112,82 @@ export const useUserStore = defineStore('user', () => {
     profile.value = res.data.user
     save()
     localStorage.setItem('cw_last_active', String(Date.now()))
+    await refreshBindStatus()
     return res.data
+  }
+
+  function _bindErrorMessage(e) {
+    const retry = e?.response?.data?.retryAfterSeconds
+    const base = e?.message || '操作失败'
+    return retry ? `${base}（${retry} 秒后可重试）` : base
+  }
+
+  function _mergeBindStatus(status) {
+    bindStatus.value = { ...bindStatus.value, ...(status || {}) }
+    if (profile.value) {
+      profile.value = {
+        ...profile.value,
+        qqBound: !!bindStatus.value.bound,
+        qqMasked: bindStatus.value.qqMasked || null,
+        qqBindEnforced: !!bindStatus.value.enforce
+      }
+      save()
+    }
+  }
+
+  /** 查询绑定状态（失败不抛出，由页面展示 bindError） */
+  async function refreshBindStatus() {
+    try {
+      const res = await bindApi.status()
+      _mergeBindStatus(res || {})
+      bindError.value = ''
+      return bindStatus.value
+    } catch (e) {
+      bindError.value = _bindErrorMessage(e)
+      return null
+    }
+  }
+
+  /** 发码：成功后将明文暂存内存；失败写入 bindError */
+  async function issueBindCode() {
+    if (bindLoading.value) return null
+    bindLoading.value = true
+    bindError.value = ''
+    try {
+      const res = await bindApi.issueCode()
+      bindCode.value = res?.code || ''
+      bindCodeExpiresAt.value = res?.expiresAt || ''
+      _mergeBindStatus({
+        bound: false,
+        qqMasked: null,
+        boundAt: null,
+        codeActive: true,
+        codeExpiresAt: res?.expiresAt || null
+      })
+      return res
+    } catch (e) {
+      bindError.value = _bindErrorMessage(e)
+      return null
+    } finally {
+      bindLoading.value = false
+    }
+  }
+
+  function clearBindCode() {
+    bindCode.value = ''
+    bindCodeExpiresAt.value = ''
   }
 
   function logout() {
     token.value = ''
     profile.value = null
+    bindCode.value = ''
+    bindCodeExpiresAt.value = ''
+    bindError.value = ''
+    bindStatus.value = {
+      bound: false, qqMasked: null, boundAt: null, legacyQqMasked: null,
+      codeActive: false, codeExpiresAt: null, enforce: false
+    }
     save()
     localStorage.removeItem('cw_last_active')
     localStorage.removeItem('cw_token')
@@ -111,5 +198,11 @@ export const useUserStore = defineStore('user', () => {
     save()
   }
 
-  return { token, profile, isLoggedIn, isAdmin, rating, fsdLevel, permissions, hasRating, hasPermission, hasAnyPermission, username, cid, login, applyLogin, register, logout, setProfile }
+  return {
+    token, profile, isLoggedIn, isAdmin, rating, fsdLevel, permissions,
+    hasRating, hasPermission, hasAnyPermission, username, cid,
+    bindCode, bindCodeExpiresAt, bindStatus, bindLoading, bindError,
+    refreshBindStatus, issueBindCode, clearBindCode,
+    login, applyLogin, register, logout, setProfile
+  }
 })

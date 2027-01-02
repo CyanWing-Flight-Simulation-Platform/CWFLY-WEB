@@ -6,6 +6,22 @@
 
 ---
 
+## 2027-01-02 — 账户 QQ 绑定（CWFLY-PLN-QQB-1.0）
+
+### 新增
+- 后端：`qq_bind_codes` / `qq_bindings` / `qq_bind_audit` 三表与可重复执行迁移；`/api/qq/bind/code`、`/api/qq/bind/status`、`/api/internal/qq/bind`、管理员解绑与开关接口。
+- 后端：强制绑定门禁中间件（`BIND_REQUIRED` / 403），业务 API 白名单与管理员豁免；`QQ_BIND_ENFORCE` 默认 `false`，A/B 灰度关闭、公告后开启。
+- 前端：注册成功页发码/倒计时/复制/群指引，`/bind` 强制绑定页，个人中心 QQ 绑定卡片，403 拦截跳转与路由守卫。
+- 机器人：群内 `绑定 XXXXXXXX` 指令拦截（在白名单群、现有冷却与 AI 兜底之前），内部绑定客户端与统一回复文案。
+- 配置：`QQ_BIND_*` 独立 API Key 与 pepper；Nginx 对 `/api/internal/` 仅本机访问；机器人侧 `CWFLY_QQ_BIND_*`。
+
+### 测试 / 发布
+- backend pytest **443 passed**（QQ 绑定专项 9 passed）；frontend Vitest **283 passed**、build 成功；bot `npm test` **14 passed**。
+- 生产发布（2027-01-02）：数据库迁移已应用；`cwfly-api-py`、`cwfly-bot` 在线；前端 `dist.prev-qqbind` 备份；接口与浏览器端到端验收通过。
+- 生产配置 `QQ_BIND_ENABLED=true`、`QQ_BIND_ENFORCE=false`（A/B 灰度）；上线备份位于 `/opt/cwfly/_backups/qqbind-20270102-142710/`。
+
+---
+
 ## 2026-12-27 — 产品增强 A–I（CWFLY-ADOPT-001）
 
 ### 新增

@@ -128,9 +128,9 @@
       </p>
       <p v-if="passkeyMsg" class="text-sm mt-sm" :style="{ color: passkeyMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ passkeyMsg }}</p>
     </div>
-    <!-- 绑定信息 -->
+    <!-- 邮箱绑定 -->
     <div class="card p-lg mb-lg profile-card">
-      <h3 class="mb-md">绑定设置</h3>
+      <h3 class="mb-md">邮箱绑定</h3>
       <div class="profile-bind">
         <div class="bind-field">
           <label class="profile-label">邮箱</label>
@@ -143,13 +143,54 @@
             <button class="btn btn-primary btn-sm bind-btn" @click="verifyEmail" :disabled="verifyLoading">{{ verifyLoading ? '验证中' : '验证' }}</button>
           </div>
         </div>
-        <div class="bind-field">
-          <label class="profile-label">QQ</label>
-          <input v-model="bind.qq" class="input bind-input" placeholder="绑定 QQ 号（自动获取QQ头像）" />
-        </div>
-        <button class="btn btn-primary btn-sm bind-btn bind-btn--save" @click="saveBind" :disabled="bindLoading">{{ bindLoading ? '保存中...' : '保存绑定' }}</button>
         <p v-if="bindMsg" class="text-sm mt-sm bind-message" :style="{ color: bindMsgType === 'ok' ? 'var(--c-success)' : 'var(--c-danger)' }">{{ bindMsg }}</p>
       </div>
+    </div>
+
+    <!-- QQ 绑定 -->
+    <div class="card p-lg mb-lg profile-card qq-bind-card">
+      <div class="qq-bind-head">
+        <div>
+          <h3>QQ 绑定</h3>
+          <p class="text-sm text-muted">绑定后可在 QQ 群内通过机器人验证账号，用于身份确认与后续通知。</p>
+        </div>
+        <span class="qq-bind-state" :class="qqBound ? 'is-bound' : 'is-unbound'">{{ qqBound ? '已绑定' : '未绑定' }}</span>
+      </div>
+
+      <div v-if="qqBound" class="qq-bind-bound">
+        <div class="qq-bind-row"><span>QQ</span><strong>{{ user.bindStatus?.qqMasked || user.profile?.qqMasked || '已绑定' }}</strong></div>
+        <div class="qq-bind-row"><span>绑定时间</span><strong>{{ formatBindTime(user.bindStatus?.boundAt) }}</strong></div>
+        <div class="qq-bind-row"><span>来源群</span><strong>{{ user.bindStatus?.boundGroupId || '—' }}</strong></div>
+        <p class="text-sm text-muted qq-bind-note">如需更换或解绑 QQ，请联系管理员处理。</p>
+      </div>
+
+      <template v-else>
+        <p v-if="user.profile?.qq" class="text-sm text-muted qq-bind-legacy">
+          历史填写：{{ user.profile.qq }}（未验证，完成绑定后将替换为已验证 QQ）
+        </p>
+        <BindCodeCard
+          v-if="user.bindCode && user.bindCodeExpiresAt"
+          :code="user.bindCode"
+          :expires-at="user.bindCodeExpiresAt"
+        />
+        <div v-else class="qq-bind-empty">
+          <p class="text-sm text-muted">尚未绑定 QQ。获取一次性验证码后，请在 QQ 群内 <strong>@机器人</strong> 发送“绑定 验证码”。</p>
+          <button
+            type="button"
+            class="btn btn-primary bind-btn qq-bind-cta"
+            :disabled="!!user.bindLoading"
+            @click="requestBindCode"
+          >
+            {{ user.bindLoading ? '生成中…' : '获取验证码' }}
+          </button>
+        </div>
+        <p v-if="user.bindError" class="text-sm mt-sm bind-message qq-bind-error">{{ user.bindError }}</p>
+        <p v-if="qqBindNotice" class="text-sm mt-sm qq-bind-notice">{{ qqBindNotice }}</p>
+        <div v-if="user.bindCode" class="qq-bind-actions">
+          <button type="button" class="btn btn-primary btn-sm bind-btn" :disabled="!!user.bindLoading" @click="requestBindCode">{{ user.bindLoading ? '生成中…' : '重新生成验证码' }}</button>
+          <button type="button" class="btn btn-sm" :disabled="!!user.bindLoading" @click="refreshBindStatus">我已绑定，刷新状态</button>
+        </div>
+      </template>
     </div>
 
     <!-- 已授权应用 -->
@@ -398,6 +439,7 @@ import TwoFactorPrompt from '@/components/security/TwoFactorPrompt.vue'
 import Skeleton from '@/components/base/Skeleton.vue'
 import UserAvatar from '@/components/base/UserAvatar.vue'
 import UserTag from '@/components/base/UserTag.vue'
+import BindCodeCard from '@/components/qq/BindCodeCard.vue'
 
 const user = useUserStore()
 const loading = ref(false)
@@ -424,8 +466,7 @@ const twoFactorPromptLoading = ref(false)
 const twoFactorPromptError = ref('')
 const twoFactorPromptPurpose = ref('password')
 
-const bind = reactive({ email: '', qq: '', verifyCode: '' })
-const bindLoading = ref(false)
+const bind = reactive({ email: '', verifyCode: '' })
 const bindMsg = ref('')
 const bindMsgType = ref('ok')
 const showVerifyInput = ref(false)
@@ -511,7 +552,6 @@ onMounted(async () => {
     const res = await profileApi.get()
     profileData.value = res.data
     bind.email = res.data.email || ''
-    bind.qq = res.data.qq || ''
   } catch { /* ignore */ } finally {
     loading.value = false
   }
@@ -526,6 +566,7 @@ onMounted(async () => {
   }
   loadPasskeys()
   loadOauthApps()
+  await user.refreshBindStatus?.()
 })
 
 onUnmounted(() => {
@@ -890,22 +931,40 @@ async function performVerifyEmail(twoFactorCode) {
   } finally { verifyLoading.value = false }
 }
 
-async function saveBind() {
-  bindLoading.value = true
-  bindMsg.value = ''
-  try {
-    // 邮箱已通过「发送验证码+验证」(verify-email) 流程单独保存,
-    // 后端已禁止 PUT /info 改邮箱(安全加固), 此处仅提交 QQ 等其他字段
-    const res = await profileApi.updateInfo({ qq: bind.qq })
-    bindMsg.value = '绑定信息已保存'
-    bindMsgType.value = 'ok'
-    profileData.value = { ...profileData.value, ...res.data }
-    // 同步本地用户缓存，刷新/跳转后顶栏使用新的 QQ 头像
-    if (user.profile) {
-      user.setProfile({ ...user.profile, qq: res.data.qq, avatar: res.data.avatar })
-    }
-  } catch (e) { alert('保存失败: ' + e.message) }
-  finally { bindLoading.value = false }
+const qqBound = computed(() => {
+  const status = user.bindStatus
+  if (status && typeof status.bound === 'boolean') return status.bound
+  return !!user.profile?.qqBound
+})
+const qqBindNotice = ref('')
+
+function formatBindTime(value) {
+  if (!value) return '—'
+  const d = new Date(value)
+  if (!Number.isFinite(d.getTime())) return String(value)
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+async function requestBindCode() {
+  qqBindNotice.value = ''
+  if (!user.issueBindCode) {
+    qqBindNotice.value = '当前页面暂不可用，请刷新后重试。'
+    return
+  }
+  await user.issueBindCode()
+  if (user.bindError) showToast(user.bindError)
+}
+
+async function refreshBindStatus() {
+  qqBindNotice.value = ''
+  if (!user.refreshBindStatus) return
+  await user.refreshBindStatus()
+  if (qqBound.value) {
+    qqBindNotice.value = '绑定成功，已同步绑定信息。'
+    showToast('QQ 绑定成功')
+  } else {
+    qqBindNotice.value = '尚未检测到绑定。请确认已在 QQ 群内 @机器人 发送“绑定 验证码”。'
+  }
 }
 
 async function loadPasskeys() {
@@ -1580,5 +1639,77 @@ html[data-theme='dark'] .oauth-apps__empty { color: #8b94a3; }
   .oauth-app { gap: 10px; padding: 11px 12px; }
   .oauth-app__icon { width: 34px; height: 34px; border-radius: 10px; }
   .oauth-app__revoke { padding: 0 8px; font-size: 11.5px; }
+}
+
+/* QQ 绑定卡片 */
+.qq-bind-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.qq-bind-head h3 { margin: 0 0 6px; }
+.qq-bind-head p { margin: 0; }
+.qq-bind-state {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.qq-bind-state.is-bound {
+  color: #1a7f37;
+  background: rgba(52, 199, 89, .12);
+  border: 1px solid rgba(52, 199, 89, .22);
+}
+.qq-bind-state.is-unbound {
+  color: #6b7280;
+  background: rgba(107, 114, 128, .1);
+  border: 1px solid rgba(107, 114, 128, .18);
+}
+.qq-bind-bound {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+}
+.qq-bind-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(15, 23, 42, .07);
+  font-size: 14px;
+}
+.qq-bind-row span { color: #6b7280; }
+.qq-bind-row strong { color: #1d1d1f; font-weight: 600; text-align: right; word-break: break-all; }
+.qq-bind-legacy { margin: 0 0 14px; }
+.qq-bind-note { margin: 4px 0 0; }
+.qq-bind-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px dashed rgba(15, 23, 42, .14);
+  border-radius: 16px;
+  background: rgba(248, 250, 252, .7);
+}
+.qq-bind-empty p { margin: 0; max-width: 460px; }
+.qq-bind-cta { flex: 0 0 auto; }
+.qq-bind-error { color: var(--c-danger); }
+.qq-bind-notice { color: #0071e3; }
+.qq-bind-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+@media (max-width: 640px) {
+  .qq-bind-empty { align-items: flex-start; }
+  .qq-bind-cta { width: 100%; }
 }
 </style>

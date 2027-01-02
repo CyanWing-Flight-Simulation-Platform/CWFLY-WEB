@@ -23,6 +23,8 @@ const routes = [
   /* ========== 登录 / 注册 ========== */
   { path: '/login', name: 'Login', meta: { title: '登录' }, component: () => import('@/views/auth/Login.vue') },
   { path: '/register', name: 'Register', meta: { title: '注册' }, component: () => import('@/views/auth/Register.vue') },
+  { path: '/register/success', name: 'RegisterSuccess', meta: { title: '注册成功' }, component: () => import('@/views/auth/RegisterSuccess.vue') },
+  { path: '/bind', name: 'BindRequired', meta: { title: '绑定 QQ' }, component: () => import('@/views/auth/BindRequired.vue') },
   { path: '/forgot-password', name: 'ForgotPassword', meta: { title: '找回密码' }, component: () => import('@/views/auth/ForgotPassword.vue') },
   { path: '/oauth/authorize', name: 'OAuthAuthorize', meta: { title: '授权登录' }, component: () => import('@/views/auth/OAuthAuthorize.vue') },
   { path: '/oauth/consent', name: 'OAuthConsent', meta: { title: '授权确认' }, component: () => import('@/views/auth/OAuthConsent.vue') },
@@ -230,6 +232,15 @@ router.beforeEach(async (to, from, next) => {
   // 超管专属页面：rating
   if (to.meta.requiredRating && userRating < to.meta.requiredRating) {
     next('/dashboard')
+    return
+  }
+  // 强制 QQ 绑定门禁：仅当后端状态接口明确返回 enforce=true 且未绑定时前置跳转，
+  // 避免 QQ_BIND_ENFORCE=false 的自愿阶段误拦；实际数据接口仍由后端门禁兜底。
+  const bindExempt = currentPath === '/bind' || currentPath === '/register/success'
+  const userPerms = (user?.permissions || '').split(',').filter(Boolean)
+  const isBindAdminExempt = userRating >= 8 && userPerms.length > 0
+  if (!bindExempt && user?.qqBindEnforced === true && user?.qqBound === false && !isBindAdminExempt) {
+    next({ path: '/bind', query: { redirect: to.fullPath } })
     return
   }
   next()

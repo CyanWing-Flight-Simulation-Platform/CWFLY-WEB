@@ -25,11 +25,13 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.session import get_db
 from app.deps import CurrentUser, get_current_user, get_verified_user
 from app.middleware.rate_limit import Limit, rate_limiter
 from app.services import mailer, rate_limit_store
 from app.services import profile_store as ps
+from app.services.qq_binding import mask_qq
 from app.services import profile_uploads as pu
 from app.services import token_state
 from app.services import two_factor as twofa
@@ -242,6 +244,28 @@ async def _read_json(request: Request) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
+async def _binding_summary(db: AsyncSession, cid: str, legacy_qq: Any) -> dict[str, Any]:
+    """个人中心绑定摘要；任何情况下都不返回完整 QQ。"""
+    try:
+        from app.services.qq_binding import get_status
+
+        status = await get_status(db, cid)
+        return {
+            "qqBound": bool(status.get("bound")),
+            "qqMasked": status.get("qqMasked"),
+            "boundAt": status.get("boundAt"),
+            "legacyQqMasked": status.get("legacyQqMasked"),
+        }
+    except Exception:  # noqa: BLE001 - 绑定表未迁移时不影响基础资料
+        legacy = str(legacy_qq or "").strip()
+        return {
+            "qqBound": False,
+            "qqMasked": None,
+            "boundAt": None,
+            "legacyQqMasked": mask_qq(legacy) if legacy else None,
+        }
+
+
 # ==================== GET / 个人信息 ====================
 @router.get("")
 async def get_profile(
@@ -253,6 +277,7 @@ async def get_profile(
         if not user:
             return _fail(404, "用户不存在")
         hours = await _online_hours(db, current.cid)
+        binding = await _binding_summary(db, current.cid, user.get("qq"))
         return _ok(
             {
                 "cid": user.get("cid"),
@@ -261,7 +286,11 @@ async def get_profile(
                 "permissions": user.get("permissions") or "",
                 "fsdLevel": int(user.get("fsdLevel") or 0),
                 "email": user.get("email"),
-                "qq": user.get("qq"),
+                "qq": None,
+                "qqMasked": binding.get("qqMasked"),
+                "qqBound": binding.get("qqBound"),
+                "boundAt": binding.get("boundAt"),
+                "legacyQqMasked": binding.get("legacyQqMasked"),
                 "avatar": _avatar_for_user(user),
                 "bgImage": BG_PUBLIC_URL if (user.get("bgImage") or "") else "",
                 "createdAt": user.get("createdAt"),
@@ -464,6 +493,15 @@ async def update_info(
             return _fail(400, "头像跟随绑定 QQ 自动生成，不支持自定义头像")
 
         if "qq" in body:
+            if bool(getattr(settings, "QQ_BIND_ENABLED", False)):
+                return JSJSONResponse(
+                    {
+                        "success": False,
+                        "message": "请通过 QQ 绑定流程修改绑定",
+                        "code": "QQ_BIND_REQUIRED",
+                    },
+                    status_code=409,
+                )
             qq = body.get("qq")
             if qq is None:
                 return _fail(500, MESSAGE_OPERATION_FAILED)
@@ -492,7 +530,8 @@ async def update_info(
                 # User 表无 fsdType 列，Node `user.fsdType ?? 'PILOT'` 恒为 'PILOT'
                 "fsdType": user.get("fsdType") or "PILOT",
                 "email": user.get("email"),
-                "qq": user.get("qq"),
+                "qq": None,
+                "qqMasked": mask_qq(user.get("qq")),
                 "avatar": _avatar_for_user(user),
             },
             message="已更新",
