@@ -8,6 +8,13 @@
     </div>
 
     <div class="card users-table-card">
+      <div class="users-toolbar">
+        <label class="users-filter-label" for="users-qq-filter">QQ 绑定</label>
+        <select id="users-qq-filter" v-model="qqFilter" class="users-filter-select" :disabled="loading" @change="loadUsers()">
+          <option v-for="opt in QQ_FILTER_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+        </select>
+        <button type="button" class="users-refresh-btn" :disabled="loading" @click="loadUsers()">刷新</button>
+      </div>
       <!-- 加载态：统一 Skeleton；空态：统一 EmptyState -->
       <div v-if="loading" class="p-lg" aria-busy="true" aria-label="正在加载用户列表">
         <Skeleton :lines="6" :height="16" />
@@ -22,6 +29,7 @@
               <th>ID</th>
               <th>CID</th>
               <th>用户名</th>
+              <th>QQ 绑定</th>
               <th>角色</th>
               <th>FSD 权限</th>
               <th>注册时间</th>
@@ -33,6 +41,12 @@
               <td>{{ u.id }}</td>
               <td class="font-bold">{{ u.cid }}</td>
               <td :title="u.username">{{ u.username }}</td>
+              <td>
+                <div class="qq-cell">
+                  <span class="qq-badge" :class="'qq-badge--' + qqStatusMeta(u).tone">{{ qqStatusMeta(u).label }}</span>
+                  <span v-if="u.qqBound && u.qqMasked" class="qq-masked">{{ u.qqMasked }}</span>
+                </div>
+              </td>
               <td>
                 <UserTag :rating="u.rating ?? 0" />
               </td>
@@ -63,6 +77,24 @@
       <template v-if="editUser">
         <div class="modal-field"><label>ID</label><span>{{ editUser.id }}</span></div>
         <div class="modal-field"><label>CID</label><span>{{ editUser.cid }}</span></div>
+        <div class="qq-detail">
+          <div class="qq-detail-title">QQ 绑定</div>
+          <div class="modal-field">
+            <label>状态</label>
+            <span><span class="qq-badge" :class="'qq-badge--' + qqStatusMeta(editUser).tone">{{ qqStatusMeta(editUser).label }}</span></span>
+          </div>
+          <template v-if="editUser.qqBound">
+            <div class="modal-field"><label>QQ</label><span>{{ editUser.qqMasked || '-' }}</span></div>
+            <div class="modal-field"><label>绑定时间</label><span>{{ formatDateTime(editUser.qqBoundAt) }}</span></div>
+            <div class="modal-field"><label>来源群</label><span>{{ editUser.qqBoundGroupId || '-' }}</span></div>
+            <div class="modal-field"><label>绑定方式</label><span>{{ bindMethodLabel(editUser.qqBindMethod) }}</span></div>
+          </template>
+          <div v-else-if="editUser.legacyQqMasked" class="modal-field">
+            <label>历史填写</label>
+            <span>{{ editUser.legacyQqMasked }}（未验证）</span>
+          </div>
+          <div v-else class="modal-field"><label>QQ</label><span class="text-muted">未绑定</span></div>
+        </div>
         <div class="modal-field">
           <label>角色</label>
           <SelectMenu
@@ -109,8 +141,35 @@
         </div>
       </template>
       <template #footer>
+        <button v-if="canUnbindQq(editUser)" type="button" class="btn btn-outline users-unbind-btn" @click="startUnbind(editUser)">解除 QQ 绑定</button>
         <button class="btn btn-outline" @click="closeEdit">取消</button>
         <button class="btn btn-primary" :disabled="saveSubmitting" @click="saveEdit">{{ saveSubmitting ? '保存中...' : '保存' }}</button>
+      </template>
+    </AppModal>
+
+    <!-- 解除 QQ 绑定：必填原因（2–200 字）并写入审计 -->
+    <AppModal
+      :open="!!unbindTarget"
+      title="解除 QQ 绑定"
+      width="480px"
+      @update:open="(v) => { if (!v) closeUnbind() }"
+    >
+      <template v-if="unbindTarget">
+        <p class="modal-desc">
+          确定解除用户 <b>{{ unbindTarget.username }}</b>（CID: {{ unbindTarget.cid }}）的 QQ 绑定<span v-if="unbindTarget.qqMasked">（{{ unbindTarget.qqMasked }}）</span>？
+        </p>
+        <p class="modal-desc">
+          解绑后该用户需重新在群内完成验证码绑定；若为待绑定新用户，会立即重新被门禁拦截。
+        </p>
+        <div class="modal-field unbind-reason-field">
+          <label for="qq-unbind-reason">解绑原因</label>
+          <textarea id="qq-unbind-reason" v-model="unbindReason" class="input" rows="3" maxlength="200" placeholder="必填，2–200 字；将记录到审计日志"></textarea>
+        </div>
+        <p v-if="unbindError" class="unbind-error" role="alert">{{ unbindError }}</p>
+      </template>
+      <template #footer>
+        <button class="btn btn-outline" :disabled="unbindSubmitting" @click="closeUnbind">取消</button>
+        <button class="btn btn-primary" :disabled="unbindSubmitting" style="background:var(--c-danger);border-color:var(--c-danger);" @click="confirmUnbind">{{ unbindSubmitting ? '解绑中...' : '确认解绑' }}</button>
       </template>
     </AppModal>
 
@@ -162,6 +221,7 @@ import AppModal from '@/components/base/AppModal.vue'
 import EmptyState from '@/components/base/EmptyState.vue'
 import Skeleton from '@/components/base/Skeleton.vue'
 import UserTag from '@/components/base/UserTag.vue'
+import { QQ_FILTER_OPTIONS, bindMethodLabel, qqStatusMeta } from './qqStatus'
 
 /** 当前登录管理员信息（用于封禁人预览）
  *  调用时机：模块初始化时获取，供 banPreview 计算使用 */
@@ -201,6 +261,11 @@ const deleteBan = ref(false)
 /** 勾选黑名单后的自定义封禁原因（空白可输入，多条 IP 共用）
  *  调用时机：删除确认弹窗内由输入框双向绑定，confirmDelete 提交时读取 */
 const banReason = ref('')
+const qqFilter = ref('')
+const unbindTarget = ref(null)
+const unbindReason = ref('')
+const unbindSubmitting = ref(false)
+const unbindError = ref('')
 
 // 权限等级标签统一由 UserTag 渲染（语义色映射在组件内维护，避免页面重复实现）
 // 编辑/删除权限: 仅管理员(11)/超管(12)可操作; 非超管不能操作管理员(11)及以上等级的用户
@@ -208,10 +273,17 @@ function canManageUser(u) {
   return userStore.rating >= 11 && (userStore.rating >= 12 || (u.rating ?? 0) < 11)
 }
 
+/** 解绑入口：有管理权限、用户已绑定、且不是当前登录账号；后端仍会再次校验 */
+function canUnbindQq(u) {
+  if (!u?.qqBound || !canManageUser(u)) return false
+  return String(u.cid) !== String(userStore.cid)
+}
+
 async function loadUsers() {
   loading.value = true
   try {
-    const res = await adminApi.users()
+    const params = qqFilter.value ? { qqStatus: qqFilter.value } : {}
+    const res = await adminApi.users(params)
     users.value = res.data
   } catch { /* ignore */ } finally {
     loading.value = false
@@ -295,6 +367,43 @@ function delUser(u) {
 
 function closeDelete() {
   deleteTarget.value = null
+}
+
+function startUnbind(u) {
+  if (!canUnbindQq(u)) return
+  unbindTarget.value = u
+  unbindReason.value = ''
+  unbindError.value = ''
+}
+
+function closeUnbind() {
+  if (unbindSubmitting.value) return
+  unbindTarget.value = null
+  unbindReason.value = ''
+  unbindError.value = ''
+}
+
+async function confirmUnbind() {
+  const u = unbindTarget.value
+  if (!u || unbindSubmitting.value) return
+  const reason = unbindReason.value.trim()
+  if (reason.length < 2 || reason.length > 200) {
+    unbindError.value = '请填写 2–200 字的解绑原因'
+    return
+  }
+  unbindSubmitting.value = true
+  unbindError.value = ''
+  try {
+    await adminApi.unbindQq(u.id, { reason })
+    unbindSubmitting.value = false
+    closeUnbind()
+    closeEdit()
+    await loadUsers() // 保留当前 QQ 筛选条件
+  } catch (e) {
+    unbindError.value = e?.message || '解绑失败，请稍后重试'
+  } finally {
+    unbindSubmitting.value = false
+  }
 }
 
 async function confirmDelete() {
@@ -472,7 +581,7 @@ html[data-theme='dark'] .users-table-card {
 
 .users-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 1130px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -528,23 +637,25 @@ html[data-theme='dark'] .users-table tbody tr:hover td {
   background: rgba(255, 255, 255, .04) !important;
 }
 
-/* 列宽：ID/CID 固定，用户名与注册时间留足空间，角色/FSD 紧凑 */
+/* 列宽：ID/CID 固定，用户名与注册时间留足空间，QQ 绑定列容纳徽标与脱敏号 */
 .users-table th:nth-child(1),
 .users-table td:nth-child(1) { width: 64px; }
 .users-table th:nth-child(2),
 .users-table td:nth-child(2) { width: 96px; }
 .users-table th:nth-child(3),
-.users-table td:nth-child(3) { width: 22%; overflow: hidden; text-overflow: ellipsis; }
+.users-table td:nth-child(3) { width: 18%; overflow: hidden; text-overflow: ellipsis; }
 .users-table th:nth-child(4),
-.users-table td:nth-child(4) { width: 112px; }
+.users-table td:nth-child(4) { width: 172px; }
 .users-table th:nth-child(5),
-.users-table td:nth-child(5) { width: 128px; }
+.users-table td:nth-child(5) { width: 112px; }
 .users-table th:nth-child(6),
-.users-table td:nth-child(6) { width: 180px; }
+.users-table td:nth-child(6) { width: 128px; }
+.users-table th:nth-child(7),
+.users-table td:nth-child(7) { width: 180px; }
 
 /* 操作列不再单独铺白底，也不再 sticky 造成分割块 */
-.users-table th:nth-child(7),
-.users-table td:nth-child(7) { width: 132px; background: transparent !important; }
+.users-table th:nth-child(8),
+.users-table td:nth-child(8) { width: 132px; background: transparent !important; }
 
 /* 角色标签缩小为柔和药丸 */
 .users-table :deep(.badge) {
@@ -602,6 +713,139 @@ html[data-theme='dark'] .users-table :deep(.fsd-12) {
 .users-action--delete:hover { background: rgba(220, 38, 38, .08) !important; }
 html[data-theme='dark'] .users-action--edit { color: #93C5FD !important; }
 html[data-theme='dark'] .users-action--delete { color: #FCA5A5 !important; }
+
+/* ===== QQ 绑定状态与解绑 ===== */
+.users-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(0, 0, 0, .05);
+}
+html[data-theme='dark'] .users-toolbar {
+  border-bottom-color: rgba(255, 255, 255, .07);
+}
+.users-filter-label {
+  font-size: 13px;
+  color: var(--c-text-secondary, #6b7280);
+}
+.users-filter-select {
+  height: 34px;
+  padding: 0 28px 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, .12);
+  background: rgba(255, 255, 255, .72);
+  color: var(--ui-text, var(--c-text, #1d1d1f));
+  font-size: 13px;
+  cursor: pointer;
+}
+.users-filter-select:disabled { opacity: .55; cursor: wait; }
+.users-refresh-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, .12);
+  background: transparent;
+  color: var(--ui-text, var(--c-text, #1d1d1f));
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.users-refresh-btn:hover { background: rgba(0, 0, 0, .04); }
+.users-refresh-btn:disabled { opacity: .55; cursor: wait; }
+html[data-theme='dark'] .users-filter-select,
+html[data-theme='dark'] .users-refresh-btn {
+  background: rgba(255, 255, 255, .06);
+  border-color: rgba(255, 255, 255, .12);
+  color: rgba(255, 255, 255, .86);
+}
+html[data-theme='dark'] .users-filter-select option { background: #1f2937; color: #e5e7eb; }
+
+.qq-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  line-height: 1.3;
+}
+.qq-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.qq-badge--bound {
+  color: #15803D;
+  background: rgba(34, 197, 94, .11);
+  border-color: rgba(34, 197, 94, .22);
+}
+.qq-badge--pending {
+  color: #B45309;
+  background: rgba(245, 158, 11, .13);
+  border-color: rgba(245, 158, 11, .26);
+}
+.qq-badge--legacy {
+  color: #475569;
+  background: rgba(100, 116, 139, .12);
+  border-color: rgba(100, 116, 139, .22);
+}
+.qq-badge--unbound {
+  color: #6B7280;
+  background: rgba(107, 114, 128, .1);
+  border-color: rgba(107, 114, 128, .18);
+}
+html[data-theme='dark'] .qq-badge--bound { color: #86EFAC; background: rgba(34, 197, 94, .16); }
+html[data-theme='dark'] .qq-badge--pending { color: #FCD34D; background: rgba(245, 158, 11, .16); }
+html[data-theme='dark'] .qq-badge--legacy { color: #CBD5E1; background: rgba(148, 163, 184, .16); }
+html[data-theme='dark'] .qq-badge--unbound { color: #D1D5DB; background: rgba(156, 163, 175, .14); }
+.qq-masked {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--c-text-secondary, #6b7280);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.qq-detail {
+  margin: 2px 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--glass-bg, rgba(0, 0, 0, .025));
+  border: 1px solid var(--glass-border, rgba(0, 0, 0, .06));
+}
+.qq-detail-title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text, #1d1d1f);
+}
+.qq-detail .modal-field { margin-bottom: 8px; }
+.qq-detail .modal-field:last-child { margin-bottom: 0; }
+
+.users-unbind-btn {
+  margin-right: auto;
+  color: var(--c-danger, #DC2626) !important;
+  border-color: rgba(220, 38, 38, .35) !important;
+}
+.users-unbind-btn:hover { background: rgba(220, 38, 38, .07); }
+.unbind-reason-field { align-items: flex-start; }
+.unbind-reason-field label { padding-top: 8px; }
+.unbind-reason-field textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 84px;
+  line-height: 1.6;
+}
+.unbind-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-danger, #DC2626);
+}
 
 .permission-checkboxes {
   display: flex;

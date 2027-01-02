@@ -277,7 +277,8 @@ export const meetingsApi = {
 
 export const adminApi = {
   // 用户管理
-  users: () => api.get('/admin/users'),
+  users: (params = {}) => api.get('/admin/users', { params }),
+  unbindQq: (id, data) => api.delete(`/admin/qq/bindings/${id}`, { data }),
   updateUser: (cid, data) => api.put(`/admin/users/${cid}`, data),
   deleteUser: (cid, data) => api.delete(`/admin/users/${cid}`, { data }),
   resetUserPassword: (cid, data) => api.post(`/admin/users/${cid}/reset-password`, data),
