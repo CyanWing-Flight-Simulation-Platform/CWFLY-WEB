@@ -6,6 +6,23 @@
 
 ---
 
+## 2027-01-02 — 新用户强制进群绑定与后台 QQ 状态（CWFLY-PLN-QQF-1.0）
+
+### 新增
+- 后端：`User.qqBindRequired` 标记与幂等迁移 `20270102_qq_force_bind.sql`；注册创建用户时按 `QQ_BIND_REQUIRE_NEW_USERS` 写入 1/0。
+- 后端：`binding_gate` 按“新用户必绑 / 老用户灰度”分层判定；`user_payload` 与 `GET /api/qq/bind/status` 返回 `qqBindRequired`，`enforce` 表示当前真实强制状态。
+- 后端：`GET /api/admin/users` 一次 LEFT JOIN 返回 QQ 绑定状态（脱敏 QQ、绑定时间/群/方式、历史未验证 QQ），支持 `qqStatus` 筛选；管理员解绑要求原因并写审计，删除用户时清理绑定关系。
+- 前端：`/register/success` 强制引导新用户进群绑定且不可跳过；路由守卫与 403 拦截按 `qqBindRequired` 区分强制引导页；用户管理页新增 QQ 绑定列、状态筛选、只读状态弹窗与管理员解绑。
+- 配置：`QQ_BIND_REQUIRE_NEW_USERS`（代码默认 `true`，`.env.example` 发布时先 `false`）；`QQ_BIND_ENFORCE` 仅控制老用户门禁，`QQ_BIND_ENABLED` 仍为功能总开关。
+- 文档：新增 `docs/OPERATIONS.md`（配置、发布顺序、验证与回滚）。
+
+### 测试 / 发布
+- backend：新增 `tests/test_qq_force_bind.py`、`tests/test_admin_users_qq.py`，全量 pytest 通过。
+- frontend：新增 `qqStatus.test.js`、`UsersQq.test.js`；`npm run test -- --run` 289 passed，`npm run build` 成功。
+- 发布顺序：先执行迁移并保持 `QQ_BIND_REQUIRE_NEW_USERS=false` 部署验证，再改为 `true`；回滚只需改回 `false` 并重启 `cwfly-api-py`，无需删列。详见 `docs/OPERATIONS.md`。
+
+---
+
 ## 2027-01-02 — 账户 QQ 绑定（CWFLY-PLN-QQB-1.0）
 
 ### 新增
