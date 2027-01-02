@@ -406,7 +406,7 @@ async def get_status(db: AsyncSession, cid: str) -> dict[str, Any]:
     user_row = (
         await db.execute(
             text(
-                "SELECT u.id, u.qq, b.qq AS bound_qq, b.bound_at, b.bound_group_id "
+                "SELECT u.id, u.qq, u.qqBindRequired, b.qq AS bound_qq, b.bound_at, b.bound_group_id "
                 "FROM `User` u LEFT JOIN qq_bindings b ON b.user_id = u.id "
                 "WHERE u.cid = :cid LIMIT 1"
             ),
@@ -434,6 +434,9 @@ async def get_status(db: AsyncSession, cid: str) -> dict[str, Any]:
     ).first()
     active = _row_dict(active_row)
 
+    enabled = bool(getattr(settings, "QQ_BIND_ENABLED", False))
+    require_new = bool(getattr(settings, "QQ_BIND_REQUIRE_NEW_USERS", False))
+    qq_bind_required = bool(user.get("qqBindRequired") or 0)
     return {
         "bound": bool(bound_qq),
         "qqMasked": mask_qq(bound_qq) if bound_qq else None,
@@ -442,10 +445,8 @@ async def get_status(db: AsyncSession, cid: str) -> dict[str, Any]:
         "legacyQqMasked": mask_qq(legacy_qq) if (not bound_qq and legacy_qq) else None,
         "codeActive": bool(active),
         "codeExpiresAt": format_iso(active.get("expires_at")) if active else None,
-        "enforce": bool(
-            getattr(settings, "QQ_BIND_ENABLED", False)
-            and getattr(settings, "QQ_BIND_ENFORCE", False)
-        ),
+        "enforce": bool(enabled and (require_new and qq_bind_required or bool(getattr(settings, "QQ_BIND_ENFORCE", False)))),
+        "qqBindRequired": qq_bind_required,
     }
 
 

@@ -44,6 +44,7 @@ class FakeDB:
                 "cid": "1001",
                 "username": "alice",
                 "qq": "",
+                "qqBindRequired": 0,
                 "avatar": "",
                 "rating": 0,
                 "permissions": "",
@@ -54,6 +55,7 @@ class FakeDB:
                 "cid": "1002",
                 "username": "bob",
                 "qq": "",
+                "qqBindRequired": 0,
                 "avatar": "",
                 "rating": 0,
                 "permissions": "",
@@ -345,6 +347,7 @@ def _enable(monkeypatch: Any, **kwargs: Any) -> None:
     defaults = {
         "QQ_BIND_ENABLED": True,
         "QQ_BIND_ENFORCE": True,
+        "QQ_BIND_REQUIRE_NEW_USERS": False,
         "QQ_BIND_CODE_TTL_SECONDS": 600,
         "QQ_BIND_CODE_COOLDOWN_SECONDS": 60,
         "QQ_BIND_CODE_MAX_ATTEMPTS": 5,
@@ -571,3 +574,43 @@ def test_create_user_and_payload_carry_qq_bind_required() -> None:
     }
     assert user_payload({**base, "qqBindRequired": 1})["qqBindRequired"] is True
     assert user_payload(base)["qqBindRequired"] is False
+
+
+
+def test_new_user_flag_status_and_gate_matrix(monkeypatch: Any) -> None:
+    """新用户标记在关闭全局强制时单独生效；老用户与管理员/已绑定不受影响。"""
+    _enable(monkeypatch, QQ_BIND_ENFORCE=False, QQ_BIND_REQUIRE_NEW_USERS=True)
+    db = FakeDB()
+    db.users[1]["qqBindRequired"] = 1
+
+    new_status = asyncio.run(svc.get_status(db, "1001"))
+    assert new_status["qqBindRequired"] is True
+    assert new_status["enforce"] is True
+    old_status = asyncio.run(svc.get_status(db, "1002"))
+    assert old_status["qqBindRequired"] is False
+    assert old_status["enforce"] is False
+
+    assert binding_gate._should_block(
+        enabled=True, enforce=False, require_new=True, qq_bind_required=True,
+        has_binding=False, admin=False,
+    ) is True
+    assert binding_gate._should_block(
+        enabled=True, enforce=False, require_new=True, qq_bind_required=False,
+        has_binding=False, admin=False,
+    ) is False
+    assert binding_gate._should_block(
+        enabled=True, enforce=True, require_new=False, qq_bind_required=False,
+        has_binding=False, admin=False,
+    ) is True
+    assert binding_gate._should_block(
+        enabled=True, enforce=True, require_new=True, qq_bind_required=True,
+        has_binding=True, admin=False,
+    ) is False
+    assert binding_gate._should_block(
+        enabled=True, enforce=True, require_new=True, qq_bind_required=True,
+        has_binding=False, admin=True,
+    ) is False
+    assert binding_gate._should_block(
+        enabled=False, enforce=True, require_new=True, qq_bind_required=True,
+        has_binding=False, admin=False,
+    ) is False

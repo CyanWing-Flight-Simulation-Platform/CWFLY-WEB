@@ -1,7 +1,7 @@
 """强制 QQ 绑定门禁（对应计划 3.11）。
 
 规则：
-- 仅当 QQ_BIND_ENABLED 且 QQ_BIND_ENFORCE 开启时生效；
+- 仅当 QQ_BIND_ENABLED 开启，且（新用户标记开关命中或 QQ_BIND_ENFORCE 开启）时生效；
 - 只拦截 `/api` 请求（静态资源、内部接口不拦截）；
 - 公开接口、登录注册/验证码、绑定流程、读取基础资料走白名单；
 - 管理员豁免（rating >= 8 且有任意细分权限）；
@@ -89,11 +89,31 @@ def _has_valid_admin_access(rating: int, permissions: str) -> bool:
     )
 
 
+def _should_block(
+    *,
+    enabled: bool,
+    enforce: bool,
+    require_new: bool,
+    qq_bind_required: bool,
+    has_binding: bool,
+    admin: bool,
+) -> bool:
+    """核心判定：新用户标记命中或全局强制开启时，拦截未绑定且非管理员。"""
+    required = bool(enabled and require_new and qq_bind_required)
+    forced = bool(enabled and enforce)
+    if not (required or forced):
+        return False
+    if has_binding or admin:
+        return False
+    return True
+
+
 class BindingGateMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):  # type: ignore[no-untyped-def]
-        if not bool(getattr(settings, "QQ_BIND_ENABLED", False)) or not bool(
-            getattr(settings, "QQ_BIND_ENFORCE", False)
-        ):
+        enabled = bool(getattr(settings, "QQ_BIND_ENABLED", False))
+        enforce = bool(getattr(settings, "QQ_BIND_ENFORCE", False))
+        require_new = bool(getattr(settings, "QQ_BIND_REQUIRE_NEW_USERS", False))
+        if not enabled or not (enforce or require_new):
             return await call_next(request)
 
         method = request.method.upper()
@@ -135,7 +155,7 @@ class BindingGateMiddleware(BaseHTTPMiddleware):
                 row = (
                     await db.execute(
                         text(
-                            "SELECT u.rating, u.permissions, b.qq AS bound_qq "
+                            "SELECT u.rating, u.permissions, u.qqBindRequired, b.qq AS bound_qq "
                             "FROM `User` u LEFT JOIN qq_bindings b ON b.user_id = u.id "
                             "WHERE u.cid = :cid LIMIT 1"
                         ),
@@ -153,12 +173,24 @@ class BindingGateMiddleware(BaseHTTPMiddleware):
         if not data:
             # 用户不存在，交给原鉴权逻辑处理
             return await call_next(request)
-        if data.get("bound_qq"):
-            return await call_next(request)
-        if _has_valid_admin_access(int(data.get("rating") or 0), str(data.get("permissions") or "")):
+        if not _should_block(
+            enabled=enabled,
+            enforce=enforce,
+            require_new=require_new,
+            qq_bind_required=bool(data.get("qqBindRequired") or 0),
+            has_binding=bool(data.get("bound_qq")),
+            admin=_has_valid_admin_access(
+                int(data.get("rating") or 0), str(data.get("permissions") or "")
+            ),
+        ):
             return await call_next(request)
 
         return JSONResponse(_BIND_REQUIRED_BODY, status_code=403)
 
 
-__all__ = ["BindingGateMiddleware", "_normalize_path", "_is_whitelisted"]
+__all__ = [
+    "BindingGateMiddleware",
+    "_normalize_path",
+    "_is_whitelisted",
+    "_should_block",
+]
