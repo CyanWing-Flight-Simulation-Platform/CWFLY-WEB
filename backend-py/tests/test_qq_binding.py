@@ -526,3 +526,48 @@ def test_gate_helpers() -> None:
     assert binding_gate._has_valid_admin_access(8, "user") is True
     assert binding_gate._has_valid_admin_access(8, "") is False
     assert binding_gate._has_valid_admin_access(7, "user") is False
+
+
+def test_create_user_and_payload_carry_qq_bind_required() -> None:
+    """新用户标记必须随创建写入、随登录/me 的 user 对象返回。"""
+    from app.routers.auth import user_payload
+    from app.services import users as users_svc
+
+    assert "qqBindRequired" in users_svc._CRED_SQL
+    assert "qqBindRequired" in users_svc._PUBLIC_COLS
+
+    class _DB:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, Any]]] = []
+            self.committed = False
+
+        async def execute(self, stmt: Any, params: dict[str, Any]) -> None:
+            self.calls.append((str(stmt), dict(params)))
+
+        async def commit(self) -> None:
+            self.committed = True
+
+    async def _run(flag: int | None) -> tuple[dict[str, Any], _DB]:
+        db = _DB()
+        data: dict[str, Any] = {"cid": "1234", "username": "newbie", "password": "x"}
+        if flag is not None:
+            data["qqBindRequired"] = flag
+        created = await users_svc.create_user(db, data)
+        return created, db
+
+    created1, db1 = asyncio.run(_run(1))
+    assert created1["qqBindRequired"] == 1
+    sql1, params1 = db1.calls[0]
+    assert "qqBindRequired" in sql1 and params1["qqBindRequired"] == 1
+    assert db1.committed is True
+
+    created0, db0 = asyncio.run(_run(None))
+    assert created0["qqBindRequired"] == 0
+    assert db0.calls[0][1]["qqBindRequired"] == 0
+
+    base = {
+        "cid": "1234", "username": "newbie", "rating": 0, "permissions": "",
+        "fsdLevel": 0, "createdAt": dt.datetime(2027, 1, 2), "two_factor_enabled": 0,
+    }
+    assert user_payload({**base, "qqBindRequired": 1})["qqBindRequired"] is True
+    assert user_payload(base)["qqBindRequired"] is False

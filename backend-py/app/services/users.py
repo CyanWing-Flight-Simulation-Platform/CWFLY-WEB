@@ -16,12 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # 与 Node findUserWithCredentials 完全相同的字段集合与顺序
 _CRED_SQL = (
     "SELECT id, cid, username, `password`, rating, permissions, fsdLevel, email, qq, avatar, "
-    "createdAt, fsdPasswordHash, two_factor_secret, two_factor_enabled "
+    "qqBindRequired, createdAt, fsdPasswordHash, two_factor_secret, two_factor_enabled "
     "FROM `User` WHERE cid = :cid LIMIT 1"
 )
 
 _PUBLIC_COLS = (
-    "cid, username, rating, permissions, fsdLevel, createdAt, two_factor_enabled"
+    "cid, username, rating, permissions, fsdLevel, qqBindRequired, createdAt, two_factor_enabled"
 )
 
 
@@ -88,6 +88,7 @@ async def create_user(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
         "permissions": data.get("permissions", ""),
         "fsdLevel": data.get("fsdLevel", 0),
         "email": data.get("email", ""),
+        "qqBindRequired": int(bool(data.get("qqBindRequired", 0))),
         "fsdPasswordHash": data.get("fsdPasswordHash", ""),
         "registerIp": data.get("registerIp", ""),
         "registerFp": data.get("registerFp", ""),
@@ -97,9 +98,9 @@ async def create_user(db: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
     await db.execute(
         text(
             "INSERT INTO `User` (cid, username, `password`, rating, permissions, fsdLevel, email, "
-            "fsdPasswordHash, registerIp, registerFp, registerUserAgent, createdAt) VALUES "
+            "qqBindRequired, fsdPasswordHash, registerIp, registerFp, registerUserAgent, createdAt) VALUES "
             "(:cid, :username, :password, :rating, :permissions, :fsdLevel, :email, "
-            ":fsdPasswordHash, :registerIp, :registerFp, :registerUserAgent, :createdAt)"
+            ":qqBindRequired, :fsdPasswordHash, :registerIp, :registerFp, :registerUserAgent, :createdAt)"
         ),
         payload,
     )

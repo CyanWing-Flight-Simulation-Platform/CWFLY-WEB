@@ -119,6 +119,7 @@ class Settings(BaseSettings):
     # ===== QQ 账户绑定 =====
     QQ_BIND_ENABLED: bool = False
     QQ_BIND_ENFORCE: bool = False
+    QQ_BIND_REQUIRE_NEW_USERS: bool = False
     QQ_BIND_CODE_TTL_SECONDS: int = 600
     QQ_BIND_CODE_COOLDOWN_SECONDS: int = 60
     QQ_BIND_CODE_MAX_ATTEMPTS: int = 5
